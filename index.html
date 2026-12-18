@@ -65,9 +65,9 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 
 <div class="panel top">
 <button class="tbtn" id="bBase">Neige</button>
-<button class="tbtn on" id="bSlope">Difficulté</button>
+<button class="tbtn on" id="bOff">Hors-piste</button>
+<button class="tbtn" id="bSlope">Pentes</button>
 <button class="tbtn on" id="bLift">Remontées</button>
-<button class="tbtn on" id="bPiste">Pistes</button>
 </div>
 <button class="panel loc" id="bLoc" aria-label="Me localiser"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
 
@@ -75,9 +75,13 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 <div class="bar"><div class="sum"><div class="pos" id="pos">Localisation en attente…</div><div class="near" id="near"></div></div><button class="more" id="bMore" aria-expanded="false">Infos <span id="beraChip"></span></button></div>
 <div id="details" hidden>
 <div class="sep"></div>
-<div class="lbl">Difficulté du terrain (pente seule)</div>
+<div class="lbl">Itinéraires hors-piste Vars – Risoul</div>
+<div class="leg"><i style="background:#2ea043"></i>Facile (1-2)<i style="background:#1f6feb"></i>Moyen (3)<i style="background:#e5362b"></i>Difficile (4)<i style="background:#0c0c0e;border:1px solid #888"></i>Extrême (5)<i style="background:#8a94a3"></i>Non coté</div>
+<div class="rmsg">Trait = tracé connu. Rond = point de repère seulement (pas de tracé disponible) : touche-le pour la fiche. Contour jaune = accessible depuis les remontées. Source : topos Camptocamp (CC-BY-SA) et OpenStreetMap. Ces fiches sont écrites par des skieurs : vérifie les conditions du jour, pars équipé (DVA, pelle, sonde) et jamais seul.</div>
+<div class="sep"></div>
+<div class="lbl">Pentes du terrain (bouton « Pentes »)</div>
 <div class="leg"><i style="background:#2ea043"></i>Vert &lt;20°<i style="background:#1f6feb"></i>Bleu 20-30°<i style="background:#e5362b"></i>Rouge 30-35°<i style="background:#0c0c0e;border:1px solid #888"></i>Noir 35°+</div>
-<div class="rmsg" id="legendmsg">Fond « Neige » : image satellite Sentinel-2 de la date indiquée (peut contenir des nuages). Gradation du terrain d'après la pente uniquement, pas des itinéraires validés. Avalanche, barres rocheuses et pièges ne sont pas pris en compte. Une pente verte sous un versant raide reste exposée.</div>
+<div class="rmsg" id="legendmsg">Fond « Neige » : image satellite Sentinel-2 de la date indiquée (peut contenir des nuages). Couleurs d'après la pente uniquement. Avalanche, barres rocheuses et pièges ne sont pas pris en compte. Une pente verte sous un versant raide reste exposée.</div>
 <div class="sep"></div>
 <div class="lbl">Risque d'avalanche du jour (BERA)</div>
 <div class="risk" id="risk"></div>
@@ -94,7 +98,10 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 const $=id=>document.getElementById(id);
 /* Vue de départ directement sur la dernière position connue : évite de charger puis jeter les tuiles de la vue par défaut */
 let lastPos=null;try{const s=JSON.parse(localStorage.getItem("lastpos")||"null");if(s&&Date.now()-s.t<864e5)lastPos=s.ll}catch(e){}
-const map=L.map("map",{zoomControl:false,attributionControl:true}).setView(lastPos||[44.574,6.682],lastPos?16:14);
+/* Carte limitée au secteur Vars – Risoul */
+const ZONE=L.latLngBounds([44.44,6.52],[44.69,6.88]);
+if(lastPos&&!ZONE.contains(lastPos))lastPos=null;
+const map=L.map("map",{zoomControl:false,attributionControl:true,maxBounds:ZONE.pad(.05),maxBoundsViscosity:1,minZoom:12}).setView(lastPos||[44.565,6.69],lastPos?15:13);
 L.control.zoom({position:"topright"}).addTo(map);
 
 /* Fonds */
@@ -186,12 +193,40 @@ const ignSlope=L.tileLayer(ign("GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN","image/
 let demFailed=false;
 function demFail(){if(demFailed)return;demFailed=true;$("legendmsg").textContent="Relief indisponible : calque de pentes IGN affiché à la place.";const was=map.hasLayer(slope);map.removeLayer(slope);slope=ignSlope;if(was)ignSlope.addTo(map)}
 let slope=new DemLayer("slope",{maxNativeZoom:15,maxZoom:19,opacity:.5,updateWhenIdle:true,keepBuffer:1});
-slope.on("demerror",demFail);slope.addTo(map);
-const piste=L.tileLayer("https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png",{maxNativeZoom:18,maxZoom:19,opacity:.9,attribution:"© OpenSnowMap",crossOrigin:"anonymous"}).addTo(map);
+slope.on("demerror",demFail);
 const lifts=L.layerGroup().addTo(map);
 function tg(id,layer){const b=$(id);b.onclick=()=>{const on=map.hasLayer(layer);on?map.removeLayer(layer):layer.addTo(map);b.classList.toggle("on",!on)}}
 $("bSlope").onclick=()=>{const on=map.hasLayer(slope);on?map.removeLayer(slope):slope.addTo(map);$("bSlope").classList.toggle("on",!on)};
-tg("bPiste",piste);tg("bLift",lifts);
+tg("bLift",lifts);
+
+/* Itinéraires hors-piste (Camptocamp + OpenStreetMap, fichier hébergé sur le site) */
+const off=L.layerGroup().addTo(map);tg("bOff",off);
+const POP={autoPanPaddingTopLeft:[10,70],autoPanPaddingBottomRight:[10,80],maxWidth:260};
+const RC=r=>{if(!r)return"#8a94a3";const n=+String(r)[0];return n<=2?"#2ea043":n===3?"#1f6feb":n===4?"#e5362b":"#0c0c0e"};
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function card(f){
+  const L2=[];
+  if(f.r)L2.push("Cotation ski <b>"+esc(f.r)+"</b>"+(f.e?" · expo "+esc(f.e):"")+(f.g?" · "+esc(f.g):""));
+  else if(f.fr)L2.push("Hors-piste non sécurisé (OpenStreetMap)");
+  if(f.o&&f.o.length)L2.push("Orientation "+f.o.map(esc).join(", "));
+  const h=[];if(f.zmax)h.push("alt. max "+f.zmax+" m");if(f.dn)h.push("D− "+f.dn+" m");if(f.up)h.push("D+ "+f.up+" m");if(h.length)L2.push(h.join(" · "));
+  if(f.lift)L2.push("<b>Accès depuis les remontées</b>");
+  if(!f.lines)L2.push("<i>Point de repère seulement, pas de tracé.</i>");
+  const url=f.src==="c2c"?"https://www.camptocamp.org/routes/"+f.id+"/fr":"https://www.openstreetmap.org/way/"+f.id;
+  return "<b>"+esc(f.t)+"</b><br>"+L2.join("<br>")+'<br><a href="'+url+'" target="_blank" rel="noopener">'+(f.src==="c2c"?"Fiche complète Camptocamp":"Voir sur OpenStreetMap")+"</a>";
+}
+fetch("offpiste.json").then(r=>r.json()).then(list=>{
+  for(const f of list){
+    const col=RC(f.r);
+    if(f.lines){
+      if(f.lift)L.polyline(f.lines,{color:"#ffd60a",weight:9,opacity:.9}).addTo(off);
+      L.polyline(f.lines,{color:"#fff",weight:6,opacity:.9}).addTo(off);
+      L.polyline(f.lines,{color:col,weight:3.5,dashArray:"8 5"}).bindPopup(card(f),POP).bindTooltip(f.t,{sticky:true}).addTo(off);
+    }else{
+      L.circleMarker(f.pt,{radius:8,color:f.lift?"#ffd60a":"#fff",weight:f.lift?4:2.5,fillColor:col,fillOpacity:.95}).bindPopup(card(f),POP).bindTooltip(f.t,{sticky:true}).addTo(off);
+    }
+  }
+}).catch(()=>{});
 
 /* Remontées (OpenStreetMap, avec noms) */
 const LIFT={chair_lift:["TS","#ff3b30"],gondola:["TC","#ff9500"],cable_car:["TPH","#ff9500"],mixed_lift:["TSD","#ff3b30"],drag_lift:["TK","#ffd60a"],"t-bar":["TK","#ffd60a"],"j-bar":["TK","#ffd60a"],platter:["TK","#ffd60a"],rope_tow:["TK","#ffd60a"],magic_carpet:["Tapis","#34c759"]};
@@ -242,6 +277,7 @@ function updateNear(){
   if(!cur||!liftPts.length)return;
   let b=null,d=1e9;
   for(const o of liftPts){const x=map.distance(cur,o.p);if(x<d){d=x;b=o}}
+  if(d>2e4){$("near").textContent="Hors du secteur Vars – Risoul";return}
   $("near").innerHTML="Plus proche : <b>"+b.name+"</b> · "+(d<1000?Math.round(d/10)*10+" m":(d/1000).toFixed(1)+" km");
 }
 function setFollow(v){follow=v;$("bLoc").classList.toggle("follow",v)}
@@ -253,7 +289,7 @@ function place(ll,accu,text){
     acc=L.circle(ll,{radius:accu,color:"#1a73e8",weight:1,fillColor:"#1a73e8",fillOpacity:.12,interactive:false}).addTo(map);
     me=L.marker(ll,{icon:meIcon,zIndexOffset:1000,interactive:false}).addTo(map);
   }else{me.setLatLng(ll);acc.setLatLng(ll);acc.setRadius(accu)}
-  if(first){map.setView(ll,16,{animate:false});first=false;setFollow(true)}else if(follow)map.panTo(ll,{animate:false});
+  if(first&&ZONE.contains(ll)){map.setView(ll,15,{animate:false});first=false;setFollow(true)}else if(follow)map.panTo(ll,{animate:false});
   $("pos").textContent=text;updateNear();
 }
 /* Démarrage instantané : dernière position connue */

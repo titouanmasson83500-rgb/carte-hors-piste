@@ -1,9 +1,9 @@
 /* Service worker : affichage instantané aux visites suivantes et usage hors réseau.
    - page et fichiers du site : réseau d'abord (courte attente), sinon cache
    - tuiles de carte : cache d'abord, rafraîchies en arrière-plan après 30 jours */
-const V = "v3";
+const V = "v4";
 const SHELL = "shell-" + V, TILES = "tiles-" + V;
-const PRECACHE = ["./", "./index.html", "./dem-worker.js", "./lifts.json", "./vendor/leaflet/leaflet.js", "./vendor/leaflet/leaflet.css"];
+const PRECACHE = ["./", "./index.html", "./dem-worker.js", "./lifts.json", "./offpiste.json", "./vendor/leaflet/leaflet.js", "./vendor/leaflet/leaflet.css"];
 const TILE_HOSTS = ["s3.amazonaws.com", "tiles.opensnowmap.org", "data.geopf.fr", "server.arcgisonline.com", "tile.opentopomap.org", "titiler.xyz"];
 const MAX_TILES = 2500, MAX_AGE = 30 * 864e5;
 
