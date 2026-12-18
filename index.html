@@ -43,6 +43,7 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 .sum .near{font-size:12px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sum .near:empty{display:none}
 .more{border:0;background:var(--ink);color:#fff;font:600 12px/1 -apple-system,system-ui,sans-serif;padding:9px 11px;border-radius:8px;white-space:nowrap}
+.leaflet-popup-content .desc{display:block;margin:4px 0;font-size:12px;color:#334}
 .more .chip{display:inline-block;min-width:16px;padding:2px 4px;margin-left:4px;border-radius:4px;font-weight:800}
 .rmsg b{font-weight:700}
 .links{display:flex;gap:12px;margin-top:6px;font-size:12px}
@@ -76,9 +77,9 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 <div id="details" hidden>
 <div class="sep"></div>
 <div class="lbl">Itinéraires hors-piste Vars – Risoul</div>
-<div class="rmsg" style="margin:0 0 6px">Bouton du haut : « Freeride » = seulement les itinéraires publiés qui partent des remontées de Vars/Risoul et reviennent à la station (4 aujourd'hui). « Tout HP » = les 52 itinéraires du secteur, souvent à peaux. « HP masqué » = aucun.</div>
+<div class="rmsg" style="margin:0 0 6px">Bouton du haut : « Freeride » = seulement les itinéraires publiés qui partent des remontées de Vars/Risoul et reviennent à la station (9 aujourd'hui). « Tout HP » = les 52 itinéraires du secteur, souvent à peaux. « HP masqué » = aucun.</div>
 <div class="leg"><i style="background:#2ea043"></i>Facile (1-2)<i style="background:#1f6feb"></i>Moyen (3)<i style="background:#e5362b"></i>Difficile (4)<i style="background:#0c0c0e;border:1px solid #888"></i>Extrême (5)<i style="background:#8a94a3"></i>Non coté</div>
-<div class="rmsg">Trait = tracé (topo ou trace GPS d'un skieur, voir la fiche). Rond = point de repère seulement (pas de tracé disponible) : touche-le pour la fiche. Contour jaune = accessible depuis les remontées. Sources : topos Camptocamp (CC-BY-SA), traces GPS des sorties Camptocamp (CC-BY-NC-ND, auteur cité dans chaque fiche) et OpenStreetMap. Ces fiches sont écrites par des skieurs : vérifie les conditions du jour, pars équipé (DVA, pelle, sonde) et jamais seul.</div>
+<div class="rmsg">Trait = tracé (topo ou trace GPS d'un skieur, voir la fiche). Rond = point de repère seulement (pas de tracé disponible) : touche-le pour la fiche. Contour jaune = accessible depuis les remontées. Zones violettes = refuge du tétras-lyre, à ne pas traverser en hiver ; zones orange pointillées = tranquillité (rester sur les traces). Sources : topos Camptocamp et Skitour (CC-BY-SA), zones Biodiv'Sports, traces GPS des sorties Camptocamp (CC-BY-NC-ND, auteur cité dans chaque fiche) et OpenStreetMap. Ces fiches sont écrites par des skieurs : vérifie les conditions du jour, pars équipé (DVA, pelle, sonde) et jamais seul.</div>
 <div class="sep"></div>
 <div class="lbl">Pentes du terrain (bouton « Pentes »)</div>
 <div class="leg"><i style="background:#2ea043"></i>Vert &lt;20°<i style="background:#1f6feb"></i>Bleu 20-30°<i style="background:#e5362b"></i>Rouge 30-35°<i style="background:#0c0c0e;border:1px solid #888"></i>Noir 35°+</div>
@@ -205,7 +206,7 @@ const off=L.layerGroup().addTo(map);
 /* Bouton : itinéraires depuis les remontées de Vars/Risoul (retour station) → tous → aucun */
 let offMode=0,offList=[];const OFFN=["Freeride","Tout HP","HP masqué"];
 $("bOff").onclick=()=>{offMode=(offMode+1)%3;$("bOff").textContent=OFFN[offMode];$("bOff").classList.toggle("on",offMode<2);drawOff()};
-const POP={autoPanPaddingTopLeft:[10,70],autoPanPaddingBottomRight:[10,80],maxWidth:260};
+const POP={autoPanPaddingTopLeft:[10,70],autoPanPaddingBottomRight:[10,80],maxWidth:270,maxHeight:340};
 const RC=r=>{if(!r)return"#8a94a3";const n=+String(r)[0];return n<=2?"#2ea043":n===3?"#1f6feb":n===4?"#e5362b":"#0c0c0e"};
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function card(f){
@@ -218,8 +219,12 @@ function card(f){
   else if(f.lift)L2.push("<b>Accès depuis les remontées</b>");
   if(!f.lines)L2.push("<i>Point de repère seulement, pas de tracé.</i>");
   if(f.trk){const d=(f.trk.d||"").split("-").reverse().join("/");L2.push('<i>Tracé = trace GPS d\'une <a href="https://www.camptocamp.org/outings/'+f.trk.id+'/fr" target="_blank" rel="noopener">sortie du '+esc(d)+"</a>"+(f.trk.multi?", qui enchaîne aussi d'autres itinéraires":"")+".</i>")}
-  const url=f.src==="c2c"?"https://www.camptocamp.org/routes/"+f.id+"/fr":"https://www.openstreetmap.org/way/"+f.id;
-  return "<b>"+esc(f.t)+"</b><br>"+L2.join("<br>")+'<br><a href="'+url+'" target="_blank" rel="noopener">'+(f.src==="c2c"?"Fiche complète Camptocamp":"Voir sur OpenStreetMap")+"</a>";
+  if(f.desc)L2.push('<span class="desc">'+esc(f.desc)+"</span>");
+  const links=[];
+  if(f.src==="c2c")links.push(["https://www.camptocamp.org/routes/"+f.id+"/fr","Topo Camptocamp"]);
+  if(f.src==="osm")links.push(["https://www.openstreetmap.org/way/"+f.id,"OpenStreetMap"]);
+  if(f.stid)links.push(["https://skitour.fr/topos/"+f.stid,"Topo Skitour"]);
+  return "<b>"+esc(f.t)+"</b><br>"+L2.join("<br>")+"<br>"+links.map(l=>'<a href="'+l[0]+'" target="_blank" rel="noopener">'+l[1]+"</a>").join(" · ");
 }
 function drawOff(){
   off.clearLayers();if(offMode===2)return;
@@ -236,6 +241,17 @@ function drawOff(){
   }
 }
 fetch("offpiste.json").then(r=>r.json()).then(list=>{offList=list;drawOff()}).catch(()=>{});
+
+/* Zones de protection de la faune (Biodiv'Sports) : refuge = à ne pas traverser pendant la période */
+const zonesL=L.layerGroup().addTo(map);
+const MO=["janv.","févr.","mars","avril","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+function period(per){const on=per.map(Boolean);if(on.every(x=>x))return"toute l'année";let a=on.findIndex((v,i)=>v&&!on[(i+11)%12]),b=(a+on.slice(a).concat(on.slice(0,a)).findIndex(v=>!v)+11)%12;return"de "+MO[a]+" à "+MO[b]}
+fetch("zones.json").then(r=>r.json()).then(zs=>{
+  const m=new Date().getMonth();
+  for(const z of zs){const act=!!z.per[m];
+    L.polygon(z.p,{color:z.refuge?"#c026d3":"#f59e0b",weight:2,dashArray:z.refuge?null:"4 4",fillColor:z.refuge?"#c026d3":"#f59e0b",fillOpacity:act?(z.refuge?.28:.15):.05,interactive:true})
+     .bindPopup("<b>"+esc(z.n)+"</b><br>Période : <b>"+period(z.per)+"</b>"+(act?" (en vigueur)":"")+"<br>"+(z.refuge?"<b>Zone de refuge : ne pas y entrer pendant cette période.</b><br>":"Zone de tranquillité : rester sur les traces existantes, éviter les lisières.<br>")+'<span class="desc">'+esc(z.d)+'</span><br><a href="https://biodiv-sports.fr" target="_blank" rel="noopener">Biodiv\'Sports</a>',POP).addTo(zonesL)}
+}).catch(()=>{});
 
 /* Remontées (OpenStreetMap, avec noms) */
 const LIFT={chair_lift:["TS","#ff3b30"],gondola:["TC","#ff9500"],cable_car:["TPH","#ff9500"],mixed_lift:["TSD","#ff3b30"],drag_lift:["TK","#ffd60a"],"t-bar":["TK","#ffd60a"],"j-bar":["TK","#ffd60a"],platter:["TK","#ffd60a"],rope_tow:["TK","#ffd60a"],magic_carpet:["Tapis","#34c759"]};
