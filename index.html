@@ -54,7 +54,7 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 <div id="map"></div>
 
 <div class="panel top">
-<button class="tbtn" id="bBase">Satellite</button>
+<button class="tbtn" id="bBase">Hiver</button>
 <button class="tbtn on" id="bSlope">Difficulté</button>
 <button class="tbtn on" id="bLift">Remontées</button>
 <button class="tbtn on" id="bPiste">Pistes</button>
@@ -68,7 +68,7 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 <div class="sep"></div>
 <div class="lbl">Difficulté du terrain (pente seule)</div>
 <div class="leg"><i style="background:#2ea043"></i>Vert &lt;20°<i style="background:#1f6feb"></i>Bleu 20-30°<i style="background:#e5362b"></i>Rouge 30-35°<i style="background:#0c0c0e;border:1px solid #888"></i>Noir 35°+</div>
-<div class="rmsg" id="legendmsg">Gradation du terrain d'après la pente uniquement, pas des itinéraires validés. Avalanche, barres rocheuses et pièges ne sont pas pris en compte. Une pente verte sous un versant raide reste exposée.</div>
+<div class="rmsg" id="legendmsg">Le fond « Hiver » est un rendu blanc du relief, pas l'enneigement réel. Gradation du terrain d'après la pente uniquement, pas des itinéraires validés. Avalanche, barres rocheuses et pièges ne sont pas pris en compte. Une pente verte sous un versant raide reste exposée.</div>
 <div class="sep"></div>
 <div class="lbl">Risque d'avalanche du jour (BERA)</div>
 <div class="risk" id="risk"></div>
@@ -104,10 +104,47 @@ $("bBase").onclick=()=>{map.removeLayer(bases[bi].l);bi=(bi+1)%bases.length;base
     const href=f.assets.visual.href,d=f.properties.datetime.slice(0,10).split("-").reverse().slice(0,2).join("/"),cc=Math.round(f.properties["eo:cloud_cover"]);
     const layer=L.tileLayer("https://titiler.xyz/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png?url="+encodeURIComponent(href),{maxNativeZoom:15,maxZoom:19,attribution:"Sentinel-2 © ESA/Copernicus"});
     const name="Neige "+d;
-    map.removeLayer(bases[bi].l);bases.unshift({n:name,l:layer});bi=0;layer.addTo(map).bringToBack();
-    $("bBase").textContent=name+" · nuages "+cc+"%";
+    bases.push({n:name+" · nuages "+cc+"%",l:layer});
   }catch(e){}
 })();
+
+/* Fond « Hiver » : relief ombré en blanc/bleu façon plan de station (rendu, pas l'enneigement réel) */
+const DEM2="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+let hillFailed=false;
+function hillFail(){if(hillFailed)return;hillFailed=true;map.removeLayer(hill);bi=1;bases[1].l.addTo(map);$("bBase").textContent=bases[1].n}
+const Hill=L.GridLayer.extend({
+  createTile(c,done){
+    const t=document.createElement("canvas");t.width=t.height=256;
+    const img=new Image();img.crossOrigin="anonymous";
+    img.onload=()=>{
+      try{
+        const w=document.createElement("canvas");w.width=w.height=256;const wx=w.getContext("2d");wx.drawImage(img,0,0);
+        const d=wx.getImageData(0,0,256,256).data,e=new Float32Array(65536);
+        for(let i=0;i<65536;i++)e[i]=d[i*4]*256+d[i*4+1]+d[i*4+2]/256-32768;
+        const n=Math.PI-2*Math.PI*(c.y+.5)/Math.pow(2,c.z),lat=Math.atan(Math.sinh(n));
+        const res=156543.03392*Math.cos(lat)/Math.pow(2,c.z);
+        const Z=Math.PI/4.2,cz=Math.cos(Z),sz=Math.sin(Z),AZ=5.4978;
+        const tx=t.getContext("2d"),out=tx.createImageData(256,256),o=out.data;
+        for(let y=0;y<256;y++){const y0=Math.max(0,y-1),y1=Math.min(255,y+1);
+          for(let x=0;x<256;x++){const x0=Math.max(0,x-1),x1=Math.min(255,x+1);
+            const gx=(e[y*256+x1]-e[y*256+x0])/((x1-x0)*res),gy=(e[y1*256+x]-e[y0*256+x])/((y1-y0)*res);
+            const sl=Math.atan(Math.sqrt(gx*gx+gy*gy)),asp=Math.atan2(gy,-gx);
+            let s=cz*Math.cos(sl)+sz*Math.sin(sl)*Math.cos(AZ-asp);s=s<0?0:s>1?1:s;s=Math.pow(s,.75);
+            let r=165+90*s,g=185+70*s,b=212+43*s;
+            const deg=sl*57.29578;
+            if(deg>47){const m=Math.min(1,(deg-47)/12)*.75;r+= (112-r)*m;g+=(122-g)*m;b+=(134-b)*m}
+            const p=(y*256+x)*4;o[p]=r;o[p+1]=g;o[p+2]=b;o[p+3]=255;
+          }}
+        tx.putImageData(out,0,0);done(null,t);
+      }catch(err){hillFail();done(null,t)}
+    };
+    img.onerror=()=>{hillFail();done(null,t)};
+    img.src=DEM2.replace("{z}",c.z).replace("{x}",c.x).replace("{y}",c.y);
+    return t;
+  }
+});
+const hill=new Hill({maxNativeZoom:15,maxZoom:19,attribution:"Relief © Mapzen/AWS Terrain Tiles"});
+map.removeLayer(bases[0].l);bases.unshift({n:"Hiver",l:hill});bi=0;hill.addTo(map);$("bBase").textContent="Hiver";
 
 /* Calques */
 /* Difficulté du terrain : pente calculée depuis un modèle d'altitude (tuiles Terrarium) */
