@@ -36,7 +36,14 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 .rmsg{margin-top:7px;font-size:12.5px}
 .leg{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:12.5px;font-weight:600}
 .leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:-5px}
-.sheet{max-height:48vh;overflow:auto}
+.sheet{max-height:60vh;overflow:auto;padding:7px 8px 7px 12px}
+.bar{display:flex;align-items:center;gap:8px}
+.sum{flex:1;min-width:0}
+.sum .pos{font-size:12px}
+.sum .near{font-size:12px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sum .near:empty{display:none}
+.more{border:0;background:var(--ink);color:#fff;font:600 12px/1 -apple-system,system-ui,sans-serif;padding:9px 11px;border-radius:8px;white-space:nowrap}
+.more .chip{display:inline-block;min-width:16px;padding:2px 4px;margin-left:4px;border-radius:4px;font-weight:800}
 .rmsg b{font-weight:700}
 .links{display:flex;gap:12px;margin-top:6px;font-size:12px}
 .links a{color:var(--blue);font-weight:600;text-decoration:none}
@@ -49,7 +56,7 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 @keyframes pulse{0%{transform:scale(.4);opacity:1}100%{transform:scale(1.2);opacity:0}}
 .leaflet-control-attribution{font-size:9px!important;background:rgba(255,255,255,.7)!important}
 .leaflet-top.leaflet-right{margin-top:56px}
-.leaflet-bottom.leaflet-right{margin-bottom:150px}
+.leaflet-bottom.leaflet-right{margin-bottom:64px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -57,21 +64,20 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 <div id="map"></div>
 
 <div class="panel top">
-<button class="tbtn" id="bBase">Hiver</button>
+<button class="tbtn" id="bBase">Neige</button>
 <button class="tbtn on" id="bSlope">Difficulté</button>
 <button class="tbtn on" id="bLift">Remontées</button>
 <button class="tbtn on" id="bPiste">Pistes</button>
 </div>
 <button class="panel loc" id="bLoc" aria-label="Me localiser"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
 
-<div class="panel sheet">
-<div class="lbl">Position</div>
-<div class="row"><div class="pos" id="pos">Localisation en attente…</div></div>
-<div class="near" id="near"></div>
+<div class="panel sheet" id="sheet">
+<div class="bar"><div class="sum"><div class="pos" id="pos">Localisation en attente…</div><div class="near" id="near"></div></div><button class="more" id="bMore" aria-expanded="false">Infos <span id="beraChip"></span></button></div>
+<div id="details" hidden>
 <div class="sep"></div>
 <div class="lbl">Difficulté du terrain (pente seule)</div>
 <div class="leg"><i style="background:#2ea043"></i>Vert &lt;20°<i style="background:#1f6feb"></i>Bleu 20-30°<i style="background:#e5362b"></i>Rouge 30-35°<i style="background:#0c0c0e;border:1px solid #888"></i>Noir 35°+</div>
-<div class="rmsg" id="legendmsg">Le fond « Hiver » est un rendu blanc du relief, pas l'enneigement réel. Gradation du terrain d'après la pente uniquement, pas des itinéraires validés. Avalanche, barres rocheuses et pièges ne sont pas pris en compte. Une pente verte sous un versant raide reste exposée.</div>
+<div class="rmsg" id="legendmsg">Fond « Neige » : image satellite Sentinel-2 de la date indiquée (peut contenir des nuages). Gradation du terrain d'après la pente uniquement, pas des itinéraires validés. Avalanche, barres rocheuses et pièges ne sont pas pris en compte. Une pente verte sous un versant raide reste exposée.</div>
 <div class="sep"></div>
 <div class="lbl">Risque d'avalanche du jour (BERA)</div>
 <div class="risk" id="risk"></div>
@@ -79,6 +85,7 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 <div class="links">
 <a href="https://meteofrance.com/meteo-montagne" target="_blank" rel="noopener">Bulletin Météo-France</a>
 <a href="https://www.data-avalanche.org" target="_blank" rel="noopener">Data-Avalanche</a>
+</div>
 </div>
 </div>
 
@@ -92,31 +99,41 @@ L.control.zoom({position:"topright"}).addTo(map);
 
 /* Fonds */
 const ign=(layer,fmt)=>"https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER="+layer+"&STYLE=normal&FORMAT="+fmt+"&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
+const ignSat=L.tileLayer(ign("ORTHOIMAGERY.ORTHOPHOTOS","image/jpeg"),{maxNativeZoom:18,maxZoom:19,attribution:"© IGN",crossOrigin:"anonymous"});
 const bases=[
- {n:"Satellite",l:L.tileLayer(ign("ORTHOIMAGERY.ORTHOPHOTOS","image/jpeg"),{maxNativeZoom:18,maxZoom:19,attribution:"© IGN",crossOrigin:"anonymous"})},
- {n:"Satellite 2",l:L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxNativeZoom:18,maxZoom:19,attribution:"© Esri",crossOrigin:"anonymous"})},
+ {n:"Satellite été",l:ignSat},
  {n:"Topo",l:L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png",{maxNativeZoom:17,maxZoom:19,attribution:"© OpenTopoMap, OSM",crossOrigin:"anonymous"})}
 ];
-let bi=0;
-$("bBase").onclick=()=>{map.removeLayer(bases[bi].l);bi=(bi+1)%bases.length;bases[bi].l.addTo(map).bringToBack();$("bBase").textContent=bases[bi].n};
+let bi=-1;
+function setBase(i,save){if(bi>=0)map.removeLayer(bases[bi].l);bi=i;bases[bi].l.addTo(map).bringToBack();$("bBase").textContent=bases[bi].n;if(save)try{localStorage.setItem("base",bases[bi].n.split(" ")[0])}catch(e){}}
+$("bBase").onclick=()=>setBase((bi+1)%bases.length,true);
 
-/* Satellite récent avec neige : dernière image Sentinel-2 peu nuageuse (10 m/pixel) */
+/* Satellite avec la neige actuelle : dernières images Sentinel-2 peu nuageuses (10 m/pixel).
+   Contraste réglé pour garder le relief lisible dans la neige. Résultat de la recherche gardé 12 h. */
 const idle=f=>("requestIdleCallback" in window)?requestIdleCallback(f,{timeout:5000}):setTimeout(f,2500);
-idle(async()=>{
-  try{
-    const since=new Date(Date.now()-45*864e5).toISOString().slice(0,10);
-    const r=await fetch("https://earth-search.aws.element84.com/v1/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({collections:["sentinel-2-l2a"],intersects:{type:"Point",coordinates:[6.68,44.6]},datetime:since+"T00:00:00Z/..",query:{"eo:cloud_cover":{lt:30}},sortby:[{field:"properties.datetime",direction:"desc"}],limit:1})});
-    const f=(await r.json()).features[0];if(!f)return;
-    const href=f.assets.visual.href,d=f.properties.datetime.slice(0,10).split("-").reverse().slice(0,2).join("/"),cc=Math.round(f.properties["eo:cloud_cover"]);
-    const layer=L.tileLayer("https://titiler.xyz/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png?url="+encodeURIComponent(href),{maxNativeZoom:15,maxZoom:19,attribution:"Sentinel-2 © ESA/Copernicus"});
-    const name="Neige "+d;
-    bases.push({n:name+" · nuages "+cc+"%",l:layer});
-  }catch(e){}
-});
-
+const S2P="&assets=red&assets=green&assets=blue&rescale=0,14000&rescale=0,14000&rescale=0,14000&color_formula=Gamma%20RGB%201.7";
+function snowLayers(items){
+  return items.map(it=>({n:"Neige "+it.d,l:L.tileLayer("https://titiler.xyz/stac/tiles/WebMercatorQuad/{z}/{x}/{y}.png?url="+encodeURIComponent("https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/"+it.id)+S2P,{maxNativeZoom:15,maxZoom:19,attribution:"Sentinel-2 © ESA/Copernicus, "+it.d,crossOrigin:"anonymous"})}));
+}
+async function searchSnow(){
+  const since=new Date(Date.now()-60*864e5).toISOString().slice(0,10);
+  const r=await fetch("https://earth-search.aws.element84.com/v1/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({collections:["sentinel-2-l2a"],intersects:{type:"Point",coordinates:[6.69,44.57]},datetime:since+"T00:00:00Z/..",query:{"eo:cloud_cover":{lt:40},"mgrs:utm_zone":{eq:32},"mgrs:grid_square":{eq:"LQ"}},sortby:[{field:"properties.datetime",direction:"desc"}],limit:3,fields:{include:["id","properties.datetime"],exclude:["assets","geometry","links"]}})});
+  const items=(await r.json()).features.map(f=>({id:f.id,d:f.properties.datetime.slice(0,10).split("-").reverse().slice(0,2).join("/")}));
+  if(items.length)try{localStorage.setItem("s2",JSON.stringify({t:Date.now(),items}))}catch(e){}
+  return items;
+}
+let snowItems=null,snowFresh=false;
+try{const c=JSON.parse(localStorage.getItem("s2")||"null");if(c&&c.items.length){snowItems=c.items;snowFresh=Date.now()-c.t<432e5}}catch(e){}
+function installSnow(items){
+  const keep=bi>=0?bases[bi]:null;
+  for(let i=bases.length-1;i>=0;i--)if(bases[i].n.startsWith("Neige ")&&bases[i]!==keep)bases.splice(i,1);
+  const L2=snowLayers(items).filter(x=>!keep||x.n!==keep.n);
+  bases.unshift(...L2);if(keep)bi=bases.indexOf(keep);
+  return L2;
+}
 /* Relief « Hiver » et difficulté : une seule tuile d'altitude par case, calcul dans des workers en arrière-plan */
 const DEM="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
-const OFF=typeof OffscreenCanvas!=="undefined"&&"createImageBitmap" in window;
+const OFF=typeof DecompressionStream!=="undefined"||(typeof OffscreenCanvas!=="undefined"&&"createImageBitmap" in window);
 const NW=Math.max(2,Math.min(4,(navigator.hardwareConcurrency||4)-1));
 const workers=[],jobs=new Map();let jid=0;
 for(let i=0;i<NW;i++){const w=new Worker("dem-worker.js");w.onmessage=ev=>{const m=ev.data,j=jobs.get(m.id);if(!j)return;jobs.delete(m.id);j(m)};workers.push(w)}
@@ -149,16 +166,26 @@ const DemLayer=L.GridLayer.extend({
 });
 let hillFailed=false;
 const hill=new DemLayer("hill",{maxNativeZoom:15,maxZoom:19,attribution:"Relief © Mapzen/AWS Terrain Tiles"});
-function hillFail(){if(hillFailed)return;hillFailed=true;map.removeLayer(hill);bi=1;bases[1].l.addTo(map).bringToBack();$("bBase").textContent=bases[1].n}
+function hillFail(){if(hillFailed)return;hillFailed=true;const cur=bases[bi],i=bases.findIndex(b=>b.l===hill);if(i<0)return;bases.splice(i,1);
+  if(cur.l===hill){map.removeLayer(hill);bi=-1;setBase(bases.findIndex(b=>b.l===ignSat),false)}else bi=bases.indexOf(cur)}
 hill.on("demerror",hillFail);
-bases.unshift({n:"Hiver",l:hill});bi=0;hill.addTo(map);$("bBase").textContent="Hiver";
+bases.splice(bases.length-1,0,{n:"Relief blanc",l:hill});
+/* Fond par défaut : satellite avec la neige la plus récente */
+{
+  let pref="Neige";try{pref=localStorage.getItem("base")||"Neige"}catch(e){}
+  if(snowItems)installSnow(snowItems);
+  let i=bases.findIndex(b=>b.n.split(" ")[0]===pref);if(i<0)i=0;
+  setBase(i,false);
+  const upd=async()=>{try{const items=await searchSnow();if(!items.length)return;const first=!snowItems;snowItems=items;installSnow(items);if(first&&pref==="Neige")setBase(0,false)}catch(e){}};
+  if(!snowItems)upd();else if(!snowFresh)idle(upd);
+}
 
 /* Calques */
 /* Difficulté du terrain : pente calculée depuis un modèle d'altitude (tuiles Terrarium) */
 const ignSlope=L.tileLayer(ign("GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN","image/png"),{maxNativeZoom:16,maxZoom:19,opacity:.6,attribution:"© IGN",crossOrigin:"anonymous"});
 let demFailed=false;
 function demFail(){if(demFailed)return;demFailed=true;$("legendmsg").textContent="Relief indisponible : calque de pentes IGN affiché à la place.";const was=map.hasLayer(slope);map.removeLayer(slope);slope=ignSlope;if(was)ignSlope.addTo(map)}
-let slope=new DemLayer("slope",{maxNativeZoom:15,maxZoom:19,opacity:.85,updateWhenIdle:true,keepBuffer:1});
+let slope=new DemLayer("slope",{maxNativeZoom:15,maxZoom:19,opacity:.5,updateWhenIdle:true,keepBuffer:1});
 slope.on("demerror",demFail);slope.addTo(map);
 const piste=L.tileLayer("https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png",{maxNativeZoom:18,maxZoom:19,opacity:.9,attribution:"© OpenSnowMap",crossOrigin:"anonymous"}).addTo(map);
 const lifts=L.layerGroup().addTo(map);
@@ -215,7 +242,7 @@ function updateNear(){
   if(!cur||!liftPts.length)return;
   let b=null,d=1e9;
   for(const o of liftPts){const x=map.distance(cur,o.p);if(x<d){d=x;b=o}}
-  $("near").innerHTML="Remontée la plus proche : <b>"+b.name+"</b> · "+(d<1000?Math.round(d/10)*10+" m":(d/1000).toFixed(1)+" km");
+  $("near").innerHTML="Plus proche : <b>"+b.name+"</b> · "+(d<1000?Math.round(d/10)*10+" m":(d/1000).toFixed(1)+" km");
 }
 function setFollow(v){follow=v;$("bLoc").classList.toggle("follow",v)}
 $("bLoc").onclick=()=>{if(cur){setFollow(true);map.setView(cur,Math.max(map.getZoom(),16))}else{$("pos").textContent="Localisation en attente… autorise-la pour Safari."}};
@@ -256,10 +283,14 @@ let lvl=0;
 try{const s=JSON.parse(localStorage.getItem("bera")||"null");if(s&&s.d===today)lvl=s.l}catch(e){}
 function drawRisk(){
   $("risk").innerHTML="";
-  for(let i=1;i<=5;i++){const b=document.createElement("button");b.className="rbtn r"+i;b.textContent=i;b.setAttribute("aria-pressed",i===lvl);b.setAttribute("aria-label","Risque "+i);b.onclick=()=>{lvl=lvl===i?0:i;try{localStorage.setItem("bera",JSON.stringify({d:today,l:lvl}))}catch(e){}drawRisk()};$("risk").appendChild(b)}
+  for(let i=1;i<=5;i++){const b=document.createElement("button");b.className="rbtn r"+i;b.textContent=i;b.setAttribute("aria-pressed",i===lvl);b.setAttribute("aria-label","Risque "+i);b.onclick=()=>{lvl=lvl===i?0:i;setTimeout(drawChip);try{localStorage.setItem("bera",JSON.stringify({d:today,l:lvl}))}catch(e){}drawRisk()};$("risk").appendChild(b)}
   $("rmsg").innerHTML=lvl?"<b>"+lvl+"/5 "+LV[lvl][0]+".</b> "+LV[lvl][1]+" Le risque varie selon l'altitude et l'orientation : lis le bulletin.":"Non renseigné. Ouvre le bulletin, choisis le niveau du jour pour le massif, puis note-le ici. Sans bulletin lu, ne pars pas hors-piste.";
 }
 drawRisk();
+/* Panneau du bas replié par défaut : la carte reste visible */
+function drawChip(){const c=$("beraChip");if(lvl){c.className="chip r"+lvl;c.textContent=lvl}else{c.className="";c.textContent=""}}
+$("bMore").onclick=()=>{const d=$("details"),open=d.hidden;d.hidden=!open;$("bMore").setAttribute("aria-expanded",open);$("bMore").firstChild.textContent=open?"Fermer ":"Infos ";drawChip()};
+drawChip();
 
 /* Cache hors-ligne : la carte s'affiche instantanément aux visites suivantes */
 if("serviceWorker" in navigator&&location.protocol==="https:")addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));

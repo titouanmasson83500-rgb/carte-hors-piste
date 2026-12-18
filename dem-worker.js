@@ -22,10 +22,59 @@ const CAZ = Math.cos(AZ), SAZ = Math.sin(AZ);
 const LUT = 2048, POW = new Float32Array(LUT + 1);
 for (let i = 0; i <= LUT; i++) POW[i] = Math.pow(i / LUT, 0.75);
 
+/* Décodage PNG maison : les valeurs d'altitude sont codées dans les couleurs,
+   et Safari modifie légèrement les couleurs (gestion colorimétrique) quand il
+   décode via canvas, ce qui donnait une carte bruitée. Ici les octets sont lus tels quels. */
+async function inflate(u8) {
+  const ds = new DecompressionStream("deflate");
+  const out = new Response(new Blob([u8]).stream().pipeThrough(ds));
+  return new Uint8Array(await out.arrayBuffer());
+}
+async function decodePNG(buf) {
+  const b = new Uint8Array(buf), dv = new DataView(buf);
+  if (b[0] !== 0x89 || b[1] !== 0x50) throw new Error("png");
+  let p = 8, w = 0, h = 0, depth = 0, ctype = 0, inter = 0, plte = null, trns = null; const idat = [];
+  while (p < b.length) {
+    const len = dv.getUint32(p), type = String.fromCharCode(b[p + 4], b[p + 5], b[p + 6], b[p + 7]), d = p + 8;
+    if (type === "IHDR") { w = dv.getUint32(d); h = dv.getUint32(d + 4); depth = b[d + 8]; ctype = b[d + 9]; inter = b[d + 12]; }
+    else if (type === "PLTE") plte = b.subarray(d, d + len);
+    else if (type === "tRNS") trns = b.subarray(d, d + len);
+    else if (type === "IDAT") idat.push(b.subarray(d, d + len));
+    else if (type === "IEND") break;
+    p = d + len + 4;
+  }
+  if (depth !== 8 || inter || w !== N || h !== N) throw new Error("png fmt");
+  const ch = ctype === 2 ? 3 : ctype === 6 ? 4 : ctype === 3 ? 1 : 0;
+  if (!ch) throw new Error("png type");
+  let tot = 0; for (const c of idat) tot += c.length;
+  const z = new Uint8Array(tot); let o = 0; for (const c of idat) { z.set(c, o); o += c.length; }
+  const raw = await inflate(z), stride = w * ch, px = new Uint8Array(stride * h);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, dst = y * stride, up = dst - stride;
+    for (let i = 0; i < stride; i++) {
+      const a = i >= ch ? px[dst + i - ch] : 0, u = y ? px[up + i] : 0, c = (i >= ch && y) ? px[up + i - ch] : 0;
+      let v = raw[src + i];
+      if (f === 1) v += a; else if (f === 2) v += u; else if (f === 3) v += (a + u) >> 1;
+      else if (f === 4) { const pp = a + u - c, pa = Math.abs(pp - a), pb = Math.abs(pp - u), pc = Math.abs(pp - c); v += (pa <= pb && pa <= pc) ? a : pb <= pc ? u : c; }
+      px[dst + i] = v;
+    }
+  }
+  const e = new Float32Array(NN);
+  if (ch === 1) { for (let i = 0; i < NN; i++) { const k = px[i] * 3; e[i] = plte[k] * 256 + plte[k + 1] + plte[k + 2] / 256 - 32768; } }
+  else for (let i = 0, j = 0; i < NN; i++, j += ch) e[i] = px[j] * 256 + px[j + 1] + px[j + 2] / 256 - 32768;
+  return e;
+}
 async function loadElev(z, x, y) {
   const r = await fetch(DEM + z + "/" + x + "/" + y + ".png", { mode: "cors" });
   if (!r.ok) throw new Error("http " + r.status);
-  const bmp = await createImageBitmap(await r.blob());
+  if (typeof DecompressionStream !== "undefined") {
+    const buf = await r.arrayBuffer();
+    try { return await decodePNG(buf); } catch (err) { return decodeCanvas(new Blob([buf])); }
+  }
+  return decodeCanvas(await r.blob());
+}
+async function decodeCanvas(blob) {
+  const bmp = await createImageBitmap(blob, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
   const cv = new OffscreenCanvas(N, N), cx = cv.getContext("2d", { willReadFrequently: true });
   cx.drawImage(bmp, 0, 0); bmp.close && bmp.close();
   const d = cx.getImageData(0, 0, N, N).data, e = new Float32Array(NN);
