@@ -77,7 +77,7 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 <div class="sep"></div>
 <div class="lbl">Itinéraires hors-piste Vars – Risoul</div>
 <div class="leg"><i style="background:#2ea043"></i>Facile (1-2)<i style="background:#1f6feb"></i>Moyen (3)<i style="background:#e5362b"></i>Difficile (4)<i style="background:#0c0c0e;border:1px solid #888"></i>Extrême (5)<i style="background:#8a94a3"></i>Non coté</div>
-<div class="rmsg">Trait = tracé connu. Rond = point de repère seulement (pas de tracé disponible) : touche-le pour la fiche. Contour jaune = accessible depuis les remontées. Source : topos Camptocamp (CC-BY-SA) et OpenStreetMap. Ces fiches sont écrites par des skieurs : vérifie les conditions du jour, pars équipé (DVA, pelle, sonde) et jamais seul.</div>
+<div class="rmsg">Trait = tracé (topo ou trace GPS d'un skieur, voir la fiche). Rond = point de repère seulement (pas de tracé disponible) : touche-le pour la fiche. Contour jaune = accessible depuis les remontées. Sources : topos Camptocamp (CC-BY-SA), traces GPS des sorties Camptocamp (CC-BY-NC-ND, auteur cité dans chaque fiche) et OpenStreetMap. Ces fiches sont écrites par des skieurs : vérifie les conditions du jour, pars équipé (DVA, pelle, sonde) et jamais seul.</div>
 <div class="sep"></div>
 <div class="lbl">Pentes du terrain (bouton « Pentes »)</div>
 <div class="leg"><i style="background:#2ea043"></i>Vert &lt;20°<i style="background:#1f6feb"></i>Bleu 20-30°<i style="background:#e5362b"></i>Rouge 30-35°<i style="background:#0c0c0e;border:1px solid #888"></i>Noir 35°+</div>
@@ -212,6 +212,7 @@ function card(f){
   const h=[];if(f.zmax)h.push("alt. max "+f.zmax+" m");if(f.dn)h.push("D− "+f.dn+" m");if(f.up)h.push("D+ "+f.up+" m");if(h.length)L2.push(h.join(" · "));
   if(f.lift)L2.push("<b>Accès depuis les remontées</b>");
   if(!f.lines)L2.push("<i>Point de repère seulement, pas de tracé.</i>");
+  if(f.trk){const d=(f.trk.d||"").split("-").reverse().join("/");L2.push('<i>Tracé = trace GPS d\'une <a href="https://www.camptocamp.org/outings/'+f.trk.id+'/fr" target="_blank" rel="noopener">sortie du '+esc(d)+"</a>"+(f.trk.multi?", qui enchaîne aussi d'autres itinéraires":"")+".</i>")}
   const url=f.src==="c2c"?"https://www.camptocamp.org/routes/"+f.id+"/fr":"https://www.openstreetmap.org/way/"+f.id;
   return "<b>"+esc(f.t)+"</b><br>"+L2.join("<br>")+'<br><a href="'+url+'" target="_blank" rel="noopener">'+(f.src==="c2c"?"Fiche complète Camptocamp":"Voir sur OpenStreetMap")+"</a>";
 }
