@@ -10,57 +10,160 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-html,body{height:100%;margin:0;font:15px -apple-system,system-ui,sans-serif}
-#map{position:absolute;inset:0}
-.bar{position:absolute;z-index:1000;left:8px;right:8px;top:max(8px,env(safe-area-inset-top));display:flex;gap:6px;flex-wrap:wrap}
-.btn{background:#fff;color:#111;border:0;border-radius:999px;padding:9px 14px;font-weight:700;box-shadow:0 1px 6px #0004}
-.btn.on{background:#111;color:#fff}
-.info{position:absolute;z-index:1000;left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));background:#fffffff2;color:#111;border-radius:14px;padding:10px 12px;font-size:13px;box-shadow:0 1px 8px #0005}
-.info b{color:#c62828}
+:root{--ink:#0e1620;--mut:#5b6877;--line:#dfe5ec;--blue:#1a73e8}
+html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4 -apple-system,system-ui,"SF Pro Text",sans-serif;-webkit-text-size-adjust:100%}
+#map{position:absolute;inset:0;background:#0b0f14}
+.panel{position:absolute;z-index:1000;background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.6);box-shadow:0 2px 14px rgba(0,0,0,.28);border-radius:12px}
+.top{left:8px;top:max(8px,env(safe-area-inset-top));padding:4px;display:flex;gap:2px}
+.tbtn{border:0;background:transparent;color:var(--ink);font:600 12px/1 -apple-system,system-ui,sans-serif;letter-spacing:.02em;padding:9px 10px;border-radius:8px}
+.tbtn.on{background:var(--ink);color:#fff}
+.loc{right:8px;top:max(8px,env(safe-area-inset-top));width:44px;height:44px;display:grid;place-items:center;border:0;padding:0}
+.loc svg{width:22px;height:22px;stroke:var(--blue);fill:none;stroke-width:2}
+.loc.follow{background:var(--blue)}.loc.follow svg{stroke:#fff}
+.sheet{left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));padding:10px 12px}
+.lbl{font:700 10px/1 -apple-system,system-ui,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);margin:0 0 5px}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.pos{font:600 13px ui-monospace,"SF Mono",Menlo,monospace}
+.near{font-size:13px;margin-top:2px}
+.sep{height:1px;background:var(--line);margin:9px 0}
+.risk{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.rbtn{border:0;border-radius:8px;padding:9px 0;font:800 15px/1 -apple-system,system-ui,sans-serif;color:#fff;opacity:.38}
+.rbtn[aria-pressed=true]{opacity:1;outline:2px solid var(--ink);outline-offset:1px}
+.r1{background:#5dbb46}.r2{background:#f2cf1d;color:#222}.r3{background:#f58a1f}.r4{background:#e0392b}.r5{background:#1b1b1b}
+.rmsg{margin-top:7px;font-size:12.5px}
+.rmsg b{font-weight:700}
+.links{display:flex;gap:12px;margin-top:6px;font-size:12px}
+.links a{color:var(--blue);font-weight:600;text-decoration:none}
+.lift-label{background:rgba(10,16,24,.78)!important;color:#fff!important;border:0!important;border-radius:4px!important;box-shadow:none!important;padding:1px 5px!important;font:600 10px/1.3 -apple-system,system-ui,sans-serif!important;white-space:nowrap}
+.lift-label:before{display:none!important}
+.z-low .lift-label{display:none}
+.me-wrap{position:relative}
+.me-dot{width:16px;height:16px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35),0 2px 6px rgba(0,0,0,.5)}
+.me-pulse{position:absolute;left:-14px;top:-14px;width:44px;height:44px;border-radius:50%;background:rgba(26,115,232,.35);animation:pulse 2s ease-out infinite}
+@keyframes pulse{0%{transform:scale(.4);opacity:1}100%{transform:scale(1.2);opacity:0}}
+.leaflet-control-attribution{font-size:9px!important;background:rgba(255,255,255,.7)!important}
+.leaflet-bottom.leaflet-right{margin-bottom:150px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <div id="map"></div>
-<div class="bar">
-<button class="btn on" id="bSlope">Pentes &gt; 30°</button>
-<button class="btn on" id="bPiste">Pistes</button>
-<button class="btn" id="bFollow">Me suivre</button>
+
+<div class="panel top">
+<button class="tbtn" id="bBase">Satellite</button>
+<button class="tbtn on" id="bSlope">Pentes 30°+</button>
+<button class="tbtn on" id="bLift">Remontées</button>
+<button class="tbtn on" id="bPiste">Pistes</button>
 </div>
-<div class="info" id="info">Autorise la localisation pour voir ta position.</div>
+<button class="panel loc" id="bLoc" aria-label="Me localiser"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+
+<div class="panel sheet">
+<div class="lbl">Position</div>
+<div class="row"><div class="pos" id="pos">Localisation en attente…</div></div>
+<div class="near" id="near"></div>
+<div class="sep"></div>
+<div class="lbl">Risque d'avalanche du jour (BERA)</div>
+<div class="risk" id="risk"></div>
+<div class="rmsg" id="rmsg"></div>
+<div class="links">
+<a href="https://meteofrance.com/meteo-montagne" target="_blank" rel="noopener">Bulletin Météo-France</a>
+<a href="https://www.data-avalanche.org" target="_blank" rel="noopener">Data-Avalanche</a>
+</div>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const map=L.map("map",{zoomControl:false}).setView([44.574,6.682],14);
+const $=id=>document.getElementById(id);
+const map=L.map("map",{zoomControl:false,attributionControl:true}).setView([44.574,6.682],14);
 L.control.zoom({position:"bottomright"}).addTo(map);
-L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png",{maxNativeZoom:17,maxZoom:18,attribution:"© OpenTopoMap, OpenStreetMap"}).addTo(map);
-const slope=L.tileLayer("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",{maxNativeZoom:16,maxZoom:18,opacity:.65,attribution:"© IGN"}).addTo(map);
-const piste=L.tileLayer("https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png",{maxNativeZoom:18,maxZoom:18,attribution:"© OpenSnowMap"}).addTo(map);
 
-function toggle(btn,layer){btn.onclick=()=>{const on=map.hasLayer(layer);on?map.removeLayer(layer):layer.addTo(map);btn.classList.toggle("on",!on)}}
-toggle(document.getElementById("bSlope"),slope);
-toggle(document.getElementById("bPiste"),piste);
+/* Fonds */
+const ign=(layer,fmt)=>"https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER="+layer+"&STYLE=normal&FORMAT="+fmt+"&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
+const bases=[
+ {n:"Satellite",l:L.tileLayer(ign("ORTHOIMAGERY.ORTHOPHOTOS","image/jpeg"),{maxNativeZoom:18,maxZoom:19,attribution:"© IGN"})},
+ {n:"Satellite 2",l:L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxNativeZoom:18,maxZoom:19,attribution:"© Esri"})},
+ {n:"Topo",l:L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png",{maxNativeZoom:17,maxZoom:19,attribution:"© OpenTopoMap, OSM"})}
+];
+let bi=0;bases[0].l.addTo(map);
+$("bBase").onclick=()=>{map.removeLayer(bases[bi].l);bi=(bi+1)%bases.length;bases[bi].l.addTo(map).bringToBack();$("bBase").textContent=bases[bi].n};
 
-let me,acc,follow=false,first=true;
-const info=document.getElementById("info");
-const bF=document.getElementById("bFollow");
-bF.onclick=()=>{follow=!follow;bF.classList.toggle("on",follow);if(follow&&me)map.setView(me.getLatLng())};
-map.on("dragstart",()=>{follow=false;bF.classList.remove("on")});
+/* Calques */
+const slope=L.tileLayer(ign("GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN","image/png"),{maxNativeZoom:16,maxZoom:19,opacity:.6,attribution:"© IGN"}).addTo(map);
+const piste=L.tileLayer("https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png",{maxNativeZoom:18,maxZoom:19,opacity:.9,attribution:"© OpenSnowMap"}).addTo(map);
+const lifts=L.layerGroup().addTo(map);
+function tg(id,layer){const b=$(id);b.onclick=()=>{const on=map.hasLayer(layer);on?map.removeLayer(layer):layer.addTo(map);b.classList.toggle("on",!on)}}
+tg("bSlope",slope);tg("bPiste",piste);tg("bLift",lifts);
 
-function msg(extra){info.innerHTML=extra+"<br><b>Hors-piste :</b> les zones colorées sont des pentes de plus de 30°, pas des itinéraires. Consulte le BERA du jour, DVA + pelle + sonde, jamais seul. Secours : 112."}
-msg("Autorise la localisation pour voir ta position.");
+/* Remontées (OpenStreetMap, avec noms) */
+const LIFT={chair_lift:["TS","#ff3b30"],gondola:["TC","#ff9500"],cable_car:["TPH","#ff9500"],mixed_lift:["TSD","#ff3b30"],drag_lift:["TK","#ffd60a"],"t-bar":["TK","#ffd60a"],"j-bar":["TK","#ffd60a"],platter:["TK","#ffd60a"],rope_tow:["TK","#ffd60a"],magic_carpet:["Tapis","#34c759"]};
+const Q='[out:json][timeout:25];way["aerialway"~"^(chair_lift|gondola|cable_car|mixed_lift|drag_lift|t-bar|j-bar|platter|rope_tow|magic_carpet)$"](44.48,6.55,44.70,6.85);out geom tags;';
+const EP=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"];
+let liftPts=[];
+async function getLifts(){
+  try{const c=JSON.parse(localStorage.getItem("lifts_v2")||"null");if(c&&Date.now()-c.t<6048e5)return c.d}catch(e){}
+  for(const u of EP){
+    try{const r=await fetch(u+"?data="+encodeURIComponent(Q));if(!r.ok)continue;const j=await r.json();
+      try{localStorage.setItem("lifts_v2",JSON.stringify({t:Date.now(),d:j.elements}))}catch(e){}
+      return j.elements}catch(e){}
+  }
+  return null;
+}
+(async()=>{
+  const els=await getLifts();
+  if(!els){$("near").textContent="Noms des remontées indisponibles (pas de réseau ?).";return}
+  els.forEach(el=>{
+    if(!el.geometry||!el.tags)return;
+    const t=el.tags.aerialway,def=LIFT[t];if(!def)return;
+    const ll=el.geometry.map(p=>[p.lat,p.lon]);
+    L.polyline(ll,{color:"#fff",weight:6,opacity:.85}).addTo(lifts);
+    const pl=L.polyline(ll,{color:def[1],weight:3.5,opacity:1}).addTo(lifts);
+    const nm=el.tags.name;
+    if(nm){
+      pl.bindTooltip(def[0]+" "+nm,{permanent:true,direction:"center",className:"lift-label"});
+      ll.forEach(p=>liftPts.push({p,name:def[0]+" "+nm}));
+    }
+  });
+  zoomCls();updateNear();
+})();
+function zoomCls(){$("map").classList.toggle("z-low",map.getZoom()<14)}
+map.on("zoomend",zoomCls);zoomCls();
 
-if(!navigator.geolocation){msg("Géolocalisation indisponible sur ce navigateur.")}
+/* Position */
+const meIcon=L.divIcon({className:"me-wrap",html:'<div class="me-pulse"></div><div class="me-dot"></div>',iconSize:[16,16],iconAnchor:[8,8]});
+let me=null,acc=null,cur=null,follow=false,first=true;
+function updateNear(){
+  if(!cur||!liftPts.length)return;
+  let b=null,d=1e9;
+  for(const o of liftPts){const x=map.distance(cur,o.p);if(x<d){d=x;b=o}}
+  $("near").innerHTML="Remontée la plus proche : <b>"+b.name+"</b> · "+(d<1000?Math.round(d/10)*10+" m":(d/1000).toFixed(1)+" km");
+}
+function setFollow(v){follow=v;$("bLoc").classList.toggle("follow",v)}
+$("bLoc").onclick=()=>{if(cur){setFollow(true);map.setView(cur,Math.max(map.getZoom(),16))}else{$("pos").textContent="Localisation en attente… autorise-la pour Safari."}};
+map.on("dragstart",()=>setFollow(false));
+if(!navigator.geolocation){$("pos").textContent="Géolocalisation indisponible."}
 else navigator.geolocation.watchPosition(p=>{
-  const ll=[p.coords.latitude,p.coords.longitude];
+  cur=[p.coords.latitude,p.coords.longitude];
   if(!me){
-    acc=L.circle(ll,{radius:p.coords.accuracy,color:"#2f7de1",weight:1,fillOpacity:.12}).addTo(map);
-    me=L.circleMarker(ll,{radius:8,color:"#fff",weight:3,fillColor:"#2f7de1",fillOpacity:1}).addTo(map);
-  }else{me.setLatLng(ll);acc.setLatLng(ll);acc.setRadius(p.coords.accuracy)}
-  if(first){map.setView(ll,15);first=false}
-  else if(follow)map.panTo(ll);
-  const alt=p.coords.altitude!=null?Math.round(p.coords.altitude)+" m · ":"";
-  msg("Position : "+alt+"±"+Math.round(p.coords.accuracy)+" m");
-},e=>{msg(e.code===1?"Localisation refusée : autorise-la dans les réglages du navigateur.":"Position introuvable pour l'instant.")},{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+    acc=L.circle(cur,{radius:p.coords.accuracy,color:"#1a73e8",weight:1,fillColor:"#1a73e8",fillOpacity:.12,interactive:false}).addTo(map);
+    me=L.marker(cur,{icon:meIcon,zIndexOffset:1000,interactive:false}).addTo(map);
+  }else{me.setLatLng(cur);acc.setLatLng(cur);acc.setRadius(p.coords.accuracy)}
+  if(first){map.setView(cur,16);first=false;setFollow(true)}else if(follow)map.panTo(cur);
+  const alt=p.coords.altitude!=null?Math.round(p.coords.altitude)+" m":"alt. n.d.";
+  $("pos").textContent=alt+"  ±"+Math.round(p.coords.accuracy)+" m";
+  updateNear();
+},e=>{$("pos").textContent=e.code===1?"Localisation refusée : Réglages > Confidentialité > Service de localisation > Safari":"Position introuvable pour l'instant."},{enableHighAccuracy:true,maximumAge:3000,timeout:30000});
+
+/* Avalanche */
+const LV=[null,["Faible","Conditions plutôt sûres. Reste prudent sur les pentes raides."],["Limité","Déclenchement possible sur pentes raides très localisées."],["Marqué","Hors-piste déconseillé : déclenchement facile sur pentes raides."],["Fort","Hors-piste à éviter. Reste sur les pistes ouvertes."],["Très fort","Ne quitte pas les pistes ouvertes."]];
+const today=new Date().toISOString().slice(0,10);
+let lvl=0;
+try{const s=JSON.parse(localStorage.getItem("bera")||"null");if(s&&s.d===today)lvl=s.l}catch(e){}
+function drawRisk(){
+  $("risk").innerHTML="";
+  for(let i=1;i<=5;i++){const b=document.createElement("button");b.className="rbtn r"+i;b.textContent=i;b.setAttribute("aria-pressed",i===lvl);b.setAttribute("aria-label","Risque "+i);b.onclick=()=>{lvl=lvl===i?0:i;try{localStorage.setItem("bera",JSON.stringify({d:today,l:lvl}))}catch(e){}drawRisk()};$("risk").appendChild(b)}
+  $("rmsg").innerHTML=lvl?"<b>"+lvl+"/5 "+LV[lvl][0]+".</b> "+LV[lvl][1]+" Le risque varie selon l'altitude et l'orientation : lis le bulletin.":"Non renseigné. Ouvre le bulletin, choisis le niveau du jour pour le massif, puis note-le ici. Sans bulletin lu, ne pars pas hors-piste.";
+}
+drawRisk();
 </script>
 </body>
 </html>
