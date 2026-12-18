@@ -169,16 +169,24 @@ tg("bPiste",piste);tg("bLift",lifts);
 /* Remontées (OpenStreetMap, avec noms) */
 const LIFT={chair_lift:["TS","#ff3b30"],gondola:["TC","#ff9500"],cable_car:["TPH","#ff9500"],mixed_lift:["TSD","#ff3b30"],drag_lift:["TK","#ffd60a"],"t-bar":["TK","#ffd60a"],"j-bar":["TK","#ffd60a"],platter:["TK","#ffd60a"],rope_tow:["TK","#ffd60a"],magic_carpet:["Tapis","#34c759"]};
 const Q='[out:json][timeout:25];way["aerialway"~"^(chair_lift|gondola|cable_car|mixed_lift|drag_lift|t-bar|j-bar|platter|rope_tow|magic_carpet)$"](44.48,6.55,44.70,6.85);out geom tags;';
-const EP=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"];
+const EP=["https://overpass-api.de/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter","https://overpass.kumi.systems/api/interpreter"];
 let liftPts=[];
-async function getLifts(){
-  try{const c=JSON.parse(localStorage.getItem("lifts_v2")||"null");if(c&&Date.now()-c.t<6048e5)return c.d}catch(e){}
+/* Mise à jour depuis OpenStreetMap en arrière-plan, gardée pour la visite suivante */
+async function refreshLifts(){
   for(const u of EP){
     try{const r=await fetch(u+"?data="+encodeURIComponent(Q));if(!r.ok)continue;const j=await r.json();
+      if(!j.elements||!j.elements.length)continue;
       try{localStorage.setItem("lifts_v2",JSON.stringify({t:Date.now(),d:j.elements}))}catch(e){}
       return j.elements}catch(e){}
   }
   return null;
+}
+async function getLifts(){
+  let old=null;
+  try{const c=JSON.parse(localStorage.getItem("lifts_v2")||"null");if(c){if(Date.now()-c.t<6048e5)return c.d;old=c.d}}catch(e){}
+  /* Fichier des remontées hébergé sur le site : affichage immédiat, sans serveur extérieur */
+  try{const r=await fetch("lifts.json");if(r.ok){const d=await r.json();idle(refreshLifts);return old||d}}catch(e){}
+  return old||await refreshLifts();
 }
 (async()=>{
   const els=await getLifts();
