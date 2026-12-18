@@ -31,6 +31,9 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 .rbtn[aria-pressed=true]{opacity:1;outline:2px solid var(--ink);outline-offset:1px}
 .r1{background:#5dbb46}.r2{background:#f2cf1d;color:#222}.r3{background:#f58a1f}.r4{background:#e0392b}.r5{background:#1b1b1b}
 .rmsg{margin-top:7px;font-size:12.5px}
+.leg{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:12.5px;font-weight:600}
+.leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:-5px}
+.sheet{max-height:48vh;overflow:auto}
 .rmsg b{font-weight:700}
 .links{display:flex;gap:12px;margin-top:6px;font-size:12px}
 .links a{color:var(--blue);font-weight:600;text-decoration:none}
@@ -42,6 +45,7 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 .me-pulse{position:absolute;left:-14px;top:-14px;width:44px;height:44px;border-radius:50%;background:rgba(26,115,232,.35);animation:pulse 2s ease-out infinite}
 @keyframes pulse{0%{transform:scale(.4);opacity:1}100%{transform:scale(1.2);opacity:0}}
 .leaflet-control-attribution{font-size:9px!important;background:rgba(255,255,255,.7)!important}
+.leaflet-top.leaflet-right{margin-top:56px}
 .leaflet-bottom.leaflet-right{margin-bottom:150px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -51,7 +55,7 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 
 <div class="panel top">
 <button class="tbtn" id="bBase">Satellite</button>
-<button class="tbtn on" id="bSlope">Pentes 30°+</button>
+<button class="tbtn on" id="bSlope">Difficulté</button>
 <button class="tbtn on" id="bLift">Remontées</button>
 <button class="tbtn on" id="bPiste">Pistes</button>
 </div>
@@ -61,6 +65,10 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 <div class="lbl">Position</div>
 <div class="row"><div class="pos" id="pos">Localisation en attente…</div></div>
 <div class="near" id="near"></div>
+<div class="sep"></div>
+<div class="lbl">Difficulté du terrain (pente seule)</div>
+<div class="leg"><i style="background:#2ea043"></i>Vert &lt;20°<i style="background:#1f6feb"></i>Bleu 20-30°<i style="background:#e5362b"></i>Rouge 30-35°<i style="background:#0c0c0e;border:1px solid #888"></i>Noir 35°+</div>
+<div class="rmsg" id="legendmsg">Gradation du terrain d'après la pente uniquement, pas des itinéraires validés. Avalanche, barres rocheuses et pièges ne sont pas pris en compte. Une pente verte sous un versant raide reste exposée.</div>
 <div class="sep"></div>
 <div class="lbl">Risque d'avalanche du jour (BERA)</div>
 <div class="risk" id="risk"></div>
@@ -75,7 +83,7 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 <script>
 const $=id=>document.getElementById(id);
 const map=L.map("map",{zoomControl:false,attributionControl:true}).setView([44.574,6.682],14);
-L.control.zoom({position:"bottomright"}).addTo(map);
+L.control.zoom({position:"topright"}).addTo(map);
 
 /* Fonds */
 const ign=(layer,fmt)=>"https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER="+layer+"&STYLE=normal&FORMAT="+fmt+"&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
@@ -88,11 +96,45 @@ let bi=0;bases[0].l.addTo(map);
 $("bBase").onclick=()=>{map.removeLayer(bases[bi].l);bi=(bi+1)%bases.length;bases[bi].l.addTo(map).bringToBack();$("bBase").textContent=bases[bi].n};
 
 /* Calques */
-const slope=L.tileLayer(ign("GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN","image/png"),{maxNativeZoom:16,maxZoom:19,opacity:.6,attribution:"© IGN"}).addTo(map);
+/* Difficulté du terrain : pente calculée depuis un modèle d'altitude (tuiles Terrarium) */
+const ignSlope=L.tileLayer(ign("GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN","image/png"),{maxNativeZoom:16,maxZoom:19,opacity:.6,attribution:"© IGN"});
+const DEM="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+const COL=[[10,null],[20,[46,160,67]],[30,[31,111,235]],[35,[229,54,43]],[91,[12,12,14]]];
+let demFailed=false;
+function demFail(){if(demFailed)return;demFailed=true;$("legendmsg").textContent="Relief indisponible : calque de pentes IGN affiché à la place.";map.removeLayer(slope);slope=ignSlope;ignSlope.addTo(map)}
+const Diff=L.GridLayer.extend({
+  createTile(c,done){
+    const t=document.createElement("canvas");t.width=t.height=256;
+    const img=new Image();img.crossOrigin="anonymous";
+    img.onload=()=>{
+      try{
+        const w=document.createElement("canvas");w.width=w.height=256;const wx=w.getContext("2d");wx.drawImage(img,0,0);
+        const d=wx.getImageData(0,0,256,256).data,e=new Float32Array(65536);
+        for(let i=0;i<65536;i++)e[i]=d[i*4]*256+d[i*4+1]+d[i*4+2]/256-32768;
+        const n=Math.PI-2*Math.PI*(c.y+.5)/Math.pow(2,c.z),lat=Math.atan(Math.sinh(n));
+        const res=156543.03392*Math.cos(lat)/Math.pow(2,c.z),k=2,den=2*k*res;
+        const tx=t.getContext("2d"),out=tx.createImageData(256,256),o=out.data;
+        for(let y=0;y<256;y++){const y0=Math.max(0,y-k),y1=Math.min(255,y+k);
+          for(let x=0;x<256;x++){const x0=Math.max(0,x-k),x1=Math.min(255,x+k);
+            const gx=(e[y*256+x1]-e[y*256+x0])/((x1-x0)*res),gy=(e[y1*256+x]-e[y0*256+x])/((y1-y0)*res);
+            const a=Math.atan(Math.sqrt(gx*gx+gy*gy))*57.29578;
+            let col=null;for(const s of COL){if(a<s[0]){col=s[1];break}}
+            if(col){const p=(y*256+x)*4;o[p]=col[0];o[p+1]=col[1];o[p+2]=col[2];o[p+3]=150}
+          }}
+        tx.putImageData(out,0,0);done(null,t);
+      }catch(err){demFail();done(null,t)}
+    };
+    img.onerror=()=>{demFail();done(null,t)};
+    img.src=DEM.replace("{z}",c.z).replace("{x}",c.x).replace("{y}",c.y);
+    return t;
+  }
+});
+let slope=new Diff({maxNativeZoom:15,maxZoom:19,opacity:.85,updateWhenIdle:true,keepBuffer:1}).addTo(map);
 const piste=L.tileLayer("https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png",{maxNativeZoom:18,maxZoom:19,opacity:.9,attribution:"© OpenSnowMap"}).addTo(map);
 const lifts=L.layerGroup().addTo(map);
 function tg(id,layer){const b=$(id);b.onclick=()=>{const on=map.hasLayer(layer);on?map.removeLayer(layer):layer.addTo(map);b.classList.toggle("on",!on)}}
-tg("bSlope",slope);tg("bPiste",piste);tg("bLift",lifts);
+$("bSlope").onclick=()=>{const on=map.hasLayer(slope);on?map.removeLayer(slope):slope.addTo(map);$("bSlope").classList.toggle("on",!on)};
+tg("bPiste",piste);tg("bLift",lifts);
 
 /* Remontées (OpenStreetMap, avec noms) */
 const LIFT={chair_lift:["TS","#ff3b30"],gondola:["TC","#ff9500"],cable_car:["TPH","#ff9500"],mixed_lift:["TSD","#ff3b30"],drag_lift:["TK","#ffd60a"],"t-bar":["TK","#ffd60a"],"j-bar":["TK","#ffd60a"],platter:["TK","#ffd60a"],rope_tow:["TK","#ffd60a"],magic_carpet:["Tapis","#34c759"]};
@@ -140,18 +182,34 @@ function updateNear(){
 function setFollow(v){follow=v;$("bLoc").classList.toggle("follow",v)}
 $("bLoc").onclick=()=>{if(cur){setFollow(true);map.setView(cur,Math.max(map.getZoom(),16))}else{$("pos").textContent="Localisation en attente… autorise-la pour Safari."}};
 map.on("dragstart",()=>setFollow(false));
-if(!navigator.geolocation){$("pos").textContent="Géolocalisation indisponible."}
-else navigator.geolocation.watchPosition(p=>{
-  cur=[p.coords.latitude,p.coords.longitude];
+function place(ll,accu,text){
+  cur=ll;
   if(!me){
-    acc=L.circle(cur,{radius:p.coords.accuracy,color:"#1a73e8",weight:1,fillColor:"#1a73e8",fillOpacity:.12,interactive:false}).addTo(map);
-    me=L.marker(cur,{icon:meIcon,zIndexOffset:1000,interactive:false}).addTo(map);
-  }else{me.setLatLng(cur);acc.setLatLng(cur);acc.setRadius(p.coords.accuracy)}
-  if(first){map.setView(cur,16);first=false;setFollow(true)}else if(follow)map.panTo(cur);
+    acc=L.circle(ll,{radius:accu,color:"#1a73e8",weight:1,fillColor:"#1a73e8",fillOpacity:.12,interactive:false}).addTo(map);
+    me=L.marker(ll,{icon:meIcon,zIndexOffset:1000,interactive:false}).addTo(map);
+  }else{me.setLatLng(ll);acc.setLatLng(ll);acc.setRadius(accu)}
+  if(first){map.setView(ll,16,{animate:false});first=false;setFollow(true)}else if(follow)map.panTo(ll,{animate:false});
+  $("pos").textContent=text;updateNear();
+}
+/* Démarrage instantané : dernière position connue */
+try{const s=JSON.parse(localStorage.getItem("lastpos")||"null");if(s&&Date.now()-s.t<864e5)place(s.ll,60,"Dernière position connue · mise à jour…")}catch(e){}
+let best=1e9,bestT=0;
+function onPos(p){
+  const a=p.coords.accuracy,now=Date.now();
+  if(a>best*1.5&&now-bestT<8000)return;
+  best=a;bestT=now;
+  const ll=[p.coords.latitude,p.coords.longitude];
+  try{localStorage.setItem("lastpos",JSON.stringify({t:now,ll}))}catch(e){}
   const alt=p.coords.altitude!=null?Math.round(p.coords.altitude)+" m":"alt. n.d.";
-  $("pos").textContent=alt+"  ±"+Math.round(p.coords.accuracy)+" m";
-  updateNear();
-},e=>{$("pos").textContent=e.code===1?"Localisation refusée : Réglages > Confidentialité > Service de localisation > Safari":"Position introuvable pour l'instant."},{enableHighAccuracy:true,maximumAge:3000,timeout:30000});
+  place(ll,a,alt+"  ±"+Math.round(a)+" m"+(a>40?"  · affinage GPS…":""));
+}
+function onErr(e){if(e.code===1)$("pos").textContent="Localisation refusée : Réglages > Confidentialité > Service de localisation > Safari";else if(!cur)$("pos").textContent="Position introuvable pour l'instant."}
+if(!navigator.geolocation){$("pos").textContent="Géolocalisation indisponible."}
+else{
+  /* 1) fix rapide (réseau/wifi), 2) fix précis GPS en continu */
+  navigator.geolocation.getCurrentPosition(onPos,()=>{},{enableHighAccuracy:false,maximumAge:600000,timeout:4000});
+  navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:2000,timeout:30000});
+}
 
 /* Avalanche */
 const LV=[null,["Faible","Conditions plutôt sûres. Reste prudent sur les pentes raides."],["Limité","Déclenchement possible sur pentes raides très localisées."],["Marqué","Hors-piste déconseillé : déclenchement facile sur pentes raides."],["Fort","Hors-piste à éviter. Reste sur les pistes ouvertes."],["Très fort","Ne quitte pas les pistes ouvertes."]];
