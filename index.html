@@ -95,6 +95,20 @@ const bases=[
 let bi=0;bases[0].l.addTo(map);
 $("bBase").onclick=()=>{map.removeLayer(bases[bi].l);bi=(bi+1)%bases.length;bases[bi].l.addTo(map).bringToBack();$("bBase").textContent=bases[bi].n};
 
+/* Satellite récent avec neige : dernière image Sentinel-2 peu nuageuse (10 m/pixel) */
+(async()=>{
+  try{
+    const since=new Date(Date.now()-45*864e5).toISOString().slice(0,10);
+    const r=await fetch("https://earth-search.aws.element84.com/v1/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({collections:["sentinel-2-l2a"],intersects:{type:"Point",coordinates:[6.68,44.6]},datetime:since+"T00:00:00Z/..",query:{"eo:cloud_cover":{lt:30}},sortby:[{field:"properties.datetime",direction:"desc"}],limit:1})});
+    const f=(await r.json()).features[0];if(!f)return;
+    const href=f.assets.visual.href,d=f.properties.datetime.slice(0,10).split("-").reverse().slice(0,2).join("/"),cc=Math.round(f.properties["eo:cloud_cover"]);
+    const layer=L.tileLayer("https://titiler.xyz/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png?url="+encodeURIComponent(href),{maxNativeZoom:15,maxZoom:19,attribution:"Sentinel-2 © ESA/Copernicus"});
+    const name="Neige "+d;
+    map.removeLayer(bases[bi].l);bases.unshift({n:name,l:layer});bi=0;layer.addTo(map).bringToBack();
+    $("bBase").textContent=name+" · nuages "+cc+"%";
+  }catch(e){}
+})();
+
 /* Calques */
 /* Difficulté du terrain : pente calculée depuis un modèle d'altitude (tuiles Terrarium) */
 const ignSlope=L.tileLayer(ign("GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN","image/png"),{maxNativeZoom:16,maxZoom:19,opacity:.6,attribution:"© IGN"});
