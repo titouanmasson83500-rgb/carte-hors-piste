@@ -8,7 +8,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Hors-piste">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://s3.amazonaws.com" crossorigin>
+<link rel="preconnect" href="https://tiles.opensnowmap.org" crossorigin>
+<link rel="preload" href="vendor/leaflet/leaflet.js" as="script">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <style>
 :root{--ink:#0e1620;--mut:#5b6877;--line:#dfe5ec;--blue:#1a73e8}
 html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4 -apple-system,system-ui,"SF Pro Text",sans-serif;-webkit-text-size-adjust:100%}
@@ -79,24 +82,27 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 </div>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="vendor/leaflet/leaflet.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const map=L.map("map",{zoomControl:false,attributionControl:true}).setView([44.574,6.682],14);
+/* Vue de départ directement sur la dernière position connue : évite de charger puis jeter les tuiles de la vue par défaut */
+let lastPos=null;try{const s=JSON.parse(localStorage.getItem("lastpos")||"null");if(s&&Date.now()-s.t<864e5)lastPos=s.ll}catch(e){}
+const map=L.map("map",{zoomControl:false,attributionControl:true}).setView(lastPos||[44.574,6.682],lastPos?16:14);
 L.control.zoom({position:"topright"}).addTo(map);
 
 /* Fonds */
 const ign=(layer,fmt)=>"https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER="+layer+"&STYLE=normal&FORMAT="+fmt+"&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
 const bases=[
- {n:"Satellite",l:L.tileLayer(ign("ORTHOIMAGERY.ORTHOPHOTOS","image/jpeg"),{maxNativeZoom:18,maxZoom:19,attribution:"© IGN"})},
- {n:"Satellite 2",l:L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxNativeZoom:18,maxZoom:19,attribution:"© Esri"})},
- {n:"Topo",l:L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png",{maxNativeZoom:17,maxZoom:19,attribution:"© OpenTopoMap, OSM"})}
+ {n:"Satellite",l:L.tileLayer(ign("ORTHOIMAGERY.ORTHOPHOTOS","image/jpeg"),{maxNativeZoom:18,maxZoom:19,attribution:"© IGN",crossOrigin:"anonymous"})},
+ {n:"Satellite 2",l:L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxNativeZoom:18,maxZoom:19,attribution:"© Esri",crossOrigin:"anonymous"})},
+ {n:"Topo",l:L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png",{maxNativeZoom:17,maxZoom:19,attribution:"© OpenTopoMap, OSM",crossOrigin:"anonymous"})}
 ];
-let bi=0;bases[0].l.addTo(map);
+let bi=0;
 $("bBase").onclick=()=>{map.removeLayer(bases[bi].l);bi=(bi+1)%bases.length;bases[bi].l.addTo(map).bringToBack();$("bBase").textContent=bases[bi].n};
 
 /* Satellite récent avec neige : dernière image Sentinel-2 peu nuageuse (10 m/pixel) */
-(async()=>{
+const idle=f=>("requestIdleCallback" in window)?requestIdleCallback(f,{timeout:5000}):setTimeout(f,2500);
+idle(async()=>{
   try{
     const since=new Date(Date.now()-45*864e5).toISOString().slice(0,10);
     const r=await fetch("https://earth-search.aws.element84.com/v1/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({collections:["sentinel-2-l2a"],intersects:{type:"Point",coordinates:[6.68,44.6]},datetime:since+"T00:00:00Z/..",query:{"eo:cloud_cover":{lt:30}},sortby:[{field:"properties.datetime",direction:"desc"}],limit:1})});
@@ -106,82 +112,55 @@ $("bBase").onclick=()=>{map.removeLayer(bases[bi].l);bi=(bi+1)%bases.length;base
     const name="Neige "+d;
     bases.push({n:name+" · nuages "+cc+"%",l:layer});
   }catch(e){}
-})();
+});
 
-/* Fond « Hiver » : relief ombré en blanc/bleu façon plan de station (rendu, pas l'enneigement réel) */
-const DEM2="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
-let hillFailed=false;
-function hillFail(){if(hillFailed)return;hillFailed=true;map.removeLayer(hill);bi=1;bases[1].l.addTo(map);$("bBase").textContent=bases[1].n}
-const Hill=L.GridLayer.extend({
+/* Relief « Hiver » et difficulté : une seule tuile d'altitude par case, calcul dans des workers en arrière-plan */
+const DEM="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+const OFF=typeof OffscreenCanvas!=="undefined"&&"createImageBitmap" in window;
+const NW=Math.max(2,Math.min(4,(navigator.hardwareConcurrency||4)-1));
+const workers=[],jobs=new Map();let jid=0;
+for(let i=0;i<NW;i++){const w=new Worker("dem-worker.js");w.onmessage=ev=>{const m=ev.data,j=jobs.get(m.id);if(!j)return;jobs.delete(m.id);j(m)};workers.push(w)}
+/* même case -> même worker : l'altitude téléchargée sert aux deux calques */
+const wFor=c=>workers[(((c.x*73856093)^(c.y*19349663)^(c.z*83492791))>>>0)%NW];
+const decoded=new Map();
+function decodeMain(c){ /* secours pour les navigateurs sans OffscreenCanvas dans les workers */
+  const k=c.z+"/"+c.x+"/"+c.y;if(decoded.has(k))return decoded.get(k);
+  const p=new Promise((res,rej)=>{const img=new Image();img.crossOrigin="anonymous";
+    img.onload=()=>{try{const w=document.createElement("canvas");w.width=w.height=256;const x=w.getContext("2d",{willReadFrequently:true});x.drawImage(img,0,0);
+      const d=x.getImageData(0,0,256,256).data,e=new Float32Array(65536);for(let i=0,j=0;i<65536;i++,j+=4)e[i]=d[j]*256+d[j+1]+d[j+2]/256-32768;res(e)}catch(err){rej(err)}};
+    img.onerror=rej;img.src=DEM.replace("{z}",c.z).replace("{x}",c.x).replace("{y}",c.y)});
+  decoded.set(k,p);p.then(()=>decoded.delete(k),()=>decoded.delete(k));return p;
+}
+const DemLayer=L.GridLayer.extend({
+  initialize(kind,opts){this.kind=kind;L.GridLayer.prototype.initialize.call(this,opts);this.on("tileunload",ev=>{const t=ev.tile;if(t._jid!=null&&jobs.has(t._jid))t._w.postMessage({cancel:t._jid})})},
   createTile(c,done){
     const t=document.createElement("canvas");t.width=t.height=256;
-    const img=new Image();img.crossOrigin="anonymous";
-    img.onload=()=>{
-      try{
-        const w=document.createElement("canvas");w.width=w.height=256;const wx=w.getContext("2d");wx.drawImage(img,0,0);
-        const d=wx.getImageData(0,0,256,256).data,e=new Float32Array(65536);
-        for(let i=0;i<65536;i++)e[i]=d[i*4]*256+d[i*4+1]+d[i*4+2]/256-32768;
-        const n=Math.PI-2*Math.PI*(c.y+.5)/Math.pow(2,c.z),lat=Math.atan(Math.sinh(n));
-        const res=156543.03392*Math.cos(lat)/Math.pow(2,c.z);
-        const Z=Math.PI/4.2,cz=Math.cos(Z),sz=Math.sin(Z),AZ=5.4978;
-        const tx=t.getContext("2d"),out=tx.createImageData(256,256),o=out.data;
-        for(let y=0;y<256;y++){const y0=Math.max(0,y-1),y1=Math.min(255,y+1);
-          for(let x=0;x<256;x++){const x0=Math.max(0,x-1),x1=Math.min(255,x+1);
-            const gx=(e[y*256+x1]-e[y*256+x0])/((x1-x0)*res),gy=(e[y1*256+x]-e[y0*256+x])/((y1-y0)*res);
-            const sl=Math.atan(Math.sqrt(gx*gx+gy*gy)),asp=Math.atan2(gy,-gx);
-            let s=cz*Math.cos(sl)+sz*Math.sin(sl)*Math.cos(AZ-asp);s=s<0?0:s>1?1:s;s=Math.pow(s,.75);
-            let r=165+90*s,g=185+70*s,b=212+43*s;
-            const deg=sl*57.29578;
-            if(deg>47){const m=Math.min(1,(deg-47)/12)*.75;r+= (112-r)*m;g+=(122-g)*m;b+=(134-b)*m}
-            const p=(y*256+x)*4;o[p]=r;o[p+1]=g;o[p+2]=b;o[p+3]=255;
-          }}
-        tx.putImageData(out,0,0);done(null,t);
-      }catch(err){hillFail();done(null,t)}
-    };
-    img.onerror=()=>{hillFail();done(null,t)};
-    img.src=DEM2.replace("{z}",c.z).replace("{x}",c.x).replace("{y}",c.y);
+    const id=++jid,w=wFor(c),kind=this.kind,self=this;t._jid=id;t._w=w;
+    jobs.set(id,m=>{
+      if(m.cancelled)return done(null,t);
+      if(m.error){self.fire("demerror");return done(null,t)}
+      t.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(m.buf),256,256),0,0);done(null,t);
+    });
+    const msg={id,kind,z:c.z,x:c.x,y:c.y};
+    if(OFF)w.postMessage(msg);
+    else decodeMain(c).then(e=>{const b=e.slice().buffer;msg.e=b;w.postMessage(msg,[b])},()=>{jobs.delete(id);self.fire("demerror");done(null,t)});
     return t;
   }
 });
-const hill=new Hill({maxNativeZoom:15,maxZoom:19,attribution:"Relief © Mapzen/AWS Terrain Tiles"});
-map.removeLayer(bases[0].l);bases.unshift({n:"Hiver",l:hill});bi=0;hill.addTo(map);$("bBase").textContent="Hiver";
+let hillFailed=false;
+const hill=new DemLayer("hill",{maxNativeZoom:15,maxZoom:19,attribution:"Relief © Mapzen/AWS Terrain Tiles"});
+function hillFail(){if(hillFailed)return;hillFailed=true;map.removeLayer(hill);bi=1;bases[1].l.addTo(map).bringToBack();$("bBase").textContent=bases[1].n}
+hill.on("demerror",hillFail);
+bases.unshift({n:"Hiver",l:hill});bi=0;hill.addTo(map);$("bBase").textContent="Hiver";
 
 /* Calques */
 /* Difficulté du terrain : pente calculée depuis un modèle d'altitude (tuiles Terrarium) */
-const ignSlope=L.tileLayer(ign("GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN","image/png"),{maxNativeZoom:16,maxZoom:19,opacity:.6,attribution:"© IGN"});
-const DEM="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
-const COL=[[10,null],[20,[46,160,67]],[30,[31,111,235]],[35,[229,54,43]],[91,[12,12,14]]];
+const ignSlope=L.tileLayer(ign("GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN","image/png"),{maxNativeZoom:16,maxZoom:19,opacity:.6,attribution:"© IGN",crossOrigin:"anonymous"});
 let demFailed=false;
-function demFail(){if(demFailed)return;demFailed=true;$("legendmsg").textContent="Relief indisponible : calque de pentes IGN affiché à la place.";map.removeLayer(slope);slope=ignSlope;ignSlope.addTo(map)}
-const Diff=L.GridLayer.extend({
-  createTile(c,done){
-    const t=document.createElement("canvas");t.width=t.height=256;
-    const img=new Image();img.crossOrigin="anonymous";
-    img.onload=()=>{
-      try{
-        const w=document.createElement("canvas");w.width=w.height=256;const wx=w.getContext("2d");wx.drawImage(img,0,0);
-        const d=wx.getImageData(0,0,256,256).data,e=new Float32Array(65536);
-        for(let i=0;i<65536;i++)e[i]=d[i*4]*256+d[i*4+1]+d[i*4+2]/256-32768;
-        const n=Math.PI-2*Math.PI*(c.y+.5)/Math.pow(2,c.z),lat=Math.atan(Math.sinh(n));
-        const res=156543.03392*Math.cos(lat)/Math.pow(2,c.z),k=2,den=2*k*res;
-        const tx=t.getContext("2d"),out=tx.createImageData(256,256),o=out.data;
-        for(let y=0;y<256;y++){const y0=Math.max(0,y-k),y1=Math.min(255,y+k);
-          for(let x=0;x<256;x++){const x0=Math.max(0,x-k),x1=Math.min(255,x+k);
-            const gx=(e[y*256+x1]-e[y*256+x0])/((x1-x0)*res),gy=(e[y1*256+x]-e[y0*256+x])/((y1-y0)*res);
-            const a=Math.atan(Math.sqrt(gx*gx+gy*gy))*57.29578;
-            let col=null;for(const s of COL){if(a<s[0]){col=s[1];break}}
-            if(col){const p=(y*256+x)*4;o[p]=col[0];o[p+1]=col[1];o[p+2]=col[2];o[p+3]=150}
-          }}
-        tx.putImageData(out,0,0);done(null,t);
-      }catch(err){demFail();done(null,t)}
-    };
-    img.onerror=()=>{demFail();done(null,t)};
-    img.src=DEM.replace("{z}",c.z).replace("{x}",c.x).replace("{y}",c.y);
-    return t;
-  }
-});
-let slope=new Diff({maxNativeZoom:15,maxZoom:19,opacity:.85,updateWhenIdle:true,keepBuffer:1}).addTo(map);
-const piste=L.tileLayer("https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png",{maxNativeZoom:18,maxZoom:19,opacity:.9,attribution:"© OpenSnowMap"}).addTo(map);
+function demFail(){if(demFailed)return;demFailed=true;$("legendmsg").textContent="Relief indisponible : calque de pentes IGN affiché à la place.";const was=map.hasLayer(slope);map.removeLayer(slope);slope=ignSlope;if(was)ignSlope.addTo(map)}
+let slope=new DemLayer("slope",{maxNativeZoom:15,maxZoom:19,opacity:.85,updateWhenIdle:true,keepBuffer:1});
+slope.on("demerror",demFail);slope.addTo(map);
+const piste=L.tileLayer("https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png",{maxNativeZoom:18,maxZoom:19,opacity:.9,attribution:"© OpenSnowMap",crossOrigin:"anonymous"}).addTo(map);
 const lifts=L.layerGroup().addTo(map);
 function tg(id,layer){const b=$(id);b.onclick=()=>{const on=map.hasLayer(layer);on?map.removeLayer(layer):layer.addTo(map);b.classList.toggle("on",!on)}}
 $("bSlope").onclick=()=>{const on=map.hasLayer(slope);on?map.removeLayer(slope):slope.addTo(map);$("bSlope").classList.toggle("on",!on)};
@@ -243,7 +222,7 @@ function place(ll,accu,text){
   $("pos").textContent=text;updateNear();
 }
 /* Démarrage instantané : dernière position connue */
-try{const s=JSON.parse(localStorage.getItem("lastpos")||"null");if(s&&Date.now()-s.t<864e5)place(s.ll,60,"Dernière position connue · mise à jour…")}catch(e){}
+if(lastPos)place(lastPos,60,"Dernière position connue · mise à jour…");
 let best=1e9,bestT=0;
 function onPos(p){
   const a=p.coords.accuracy,now=Date.now();
@@ -273,6 +252,9 @@ function drawRisk(){
   $("rmsg").innerHTML=lvl?"<b>"+lvl+"/5 "+LV[lvl][0]+".</b> "+LV[lvl][1]+" Le risque varie selon l'altitude et l'orientation : lis le bulletin.":"Non renseigné. Ouvre le bulletin, choisis le niveau du jour pour le massif, puis note-le ici. Sans bulletin lu, ne pars pas hors-piste.";
 }
 drawRisk();
+
+/* Cache hors-ligne : la carte s'affiche instantanément aux visites suivantes */
+if("serviceWorker" in navigator&&location.protocol==="https:")addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 </script>
 </body>
 </html>
