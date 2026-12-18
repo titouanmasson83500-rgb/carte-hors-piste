@@ -17,7 +17,7 @@
 html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4 -apple-system,system-ui,"SF Pro Text",sans-serif;-webkit-text-size-adjust:100%}
 #map{position:absolute;inset:0;background:#0b0f14}
 .panel{position:absolute;z-index:1000;background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.6);box-shadow:0 2px 14px rgba(0,0,0,.28);border-radius:12px}
-.top{left:8px;top:max(8px,env(safe-area-inset-top));padding:4px;display:flex;gap:2px}
+.top{left:8px;right:60px;width:max-content;max-width:calc(100% - 76px);top:max(8px,env(safe-area-inset-top));padding:4px;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}.top::-webkit-scrollbar{display:none}.tbtn{flex:none}
 .tbtn{border:0;background:transparent;color:var(--ink);font:600 12px/1 -apple-system,system-ui,sans-serif;letter-spacing:.02em;padding:9px 10px;border-radius:8px}
 .tbtn.on{background:var(--ink);color:#fff}
 .loc{right:8px;top:max(8px,env(safe-area-inset-top));width:44px;height:44px;display:grid;place-items:center;border:0;padding:0}
@@ -65,7 +65,7 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 
 <div class="panel top">
 <button class="tbtn" id="bBase">Neige</button>
-<button class="tbtn on" id="bOff">Hors-piste</button>
+<button class="tbtn on" id="bOff">Freeride</button>
 <button class="tbtn" id="bSlope">Pentes</button>
 <button class="tbtn on" id="bLift">Remontées</button>
 </div>
@@ -76,6 +76,7 @@ html,body{height:100%;margin:0;background:#0b0f14;color:var(--ink);font:13px/1.4
 <div id="details" hidden>
 <div class="sep"></div>
 <div class="lbl">Itinéraires hors-piste Vars – Risoul</div>
+<div class="rmsg" style="margin:0 0 6px">Bouton du haut : « Freeride » = seulement les itinéraires publiés qui partent des remontées de Vars/Risoul et reviennent à la station (4 aujourd'hui). « Tout HP » = les 52 itinéraires du secteur, souvent à peaux. « HP masqué » = aucun.</div>
 <div class="leg"><i style="background:#2ea043"></i>Facile (1-2)<i style="background:#1f6feb"></i>Moyen (3)<i style="background:#e5362b"></i>Difficile (4)<i style="background:#0c0c0e;border:1px solid #888"></i>Extrême (5)<i style="background:#8a94a3"></i>Non coté</div>
 <div class="rmsg">Trait = tracé (topo ou trace GPS d'un skieur, voir la fiche). Rond = point de repère seulement (pas de tracé disponible) : touche-le pour la fiche. Contour jaune = accessible depuis les remontées. Sources : topos Camptocamp (CC-BY-SA), traces GPS des sorties Camptocamp (CC-BY-NC-ND, auteur cité dans chaque fiche) et OpenStreetMap. Ces fiches sont écrites par des skieurs : vérifie les conditions du jour, pars équipé (DVA, pelle, sonde) et jamais seul.</div>
 <div class="sep"></div>
@@ -200,7 +201,10 @@ $("bSlope").onclick=()=>{const on=map.hasLayer(slope);on?map.removeLayer(slope):
 tg("bLift",lifts);
 
 /* Itinéraires hors-piste (Camptocamp + OpenStreetMap, fichier hébergé sur le site) */
-const off=L.layerGroup().addTo(map);tg("bOff",off);
+const off=L.layerGroup().addTo(map);
+/* Bouton : itinéraires depuis les remontées de Vars/Risoul (retour station) → tous → aucun */
+let offMode=0,offList=[];const OFFN=["Freeride","Tout HP","HP masqué"];
+$("bOff").onclick=()=>{offMode=(offMode+1)%3;$("bOff").textContent=OFFN[offMode];$("bOff").classList.toggle("on",offMode<2);drawOff()};
 const POP={autoPanPaddingTopLeft:[10,70],autoPanPaddingBottomRight:[10,80],maxWidth:260};
 const RC=r=>{if(!r)return"#8a94a3";const n=+String(r)[0];return n<=2?"#2ea043":n===3?"#1f6feb":n===4?"#e5362b":"#0c0c0e"};
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -210,14 +214,17 @@ function card(f){
   else if(f.fr)L2.push("Hors-piste non sécurisé (OpenStreetMap)");
   if(f.o&&f.o.length)L2.push("Orientation "+f.o.map(esc).join(", "));
   const h=[];if(f.zmax)h.push("alt. max "+f.zmax+" m");if(f.dn)h.push("D− "+f.dn+" m");if(f.up)h.push("D+ "+f.up+" m");if(h.length)L2.push(h.join(" · "));
-  if(f.lift)L2.push("<b>Accès depuis les remontées</b>");
+  if(f.vr)L2.push("<b>Depuis les remontées, retour station :</b> "+esc(f.vr));
+  else if(f.lift)L2.push("<b>Accès depuis les remontées</b>");
   if(!f.lines)L2.push("<i>Point de repère seulement, pas de tracé.</i>");
   if(f.trk){const d=(f.trk.d||"").split("-").reverse().join("/");L2.push('<i>Tracé = trace GPS d\'une <a href="https://www.camptocamp.org/outings/'+f.trk.id+'/fr" target="_blank" rel="noopener">sortie du '+esc(d)+"</a>"+(f.trk.multi?", qui enchaîne aussi d'autres itinéraires":"")+".</i>")}
   const url=f.src==="c2c"?"https://www.camptocamp.org/routes/"+f.id+"/fr":"https://www.openstreetmap.org/way/"+f.id;
   return "<b>"+esc(f.t)+"</b><br>"+L2.join("<br>")+'<br><a href="'+url+'" target="_blank" rel="noopener">'+(f.src==="c2c"?"Fiche complète Camptocamp":"Voir sur OpenStreetMap")+"</a>";
 }
-fetch("offpiste.json").then(r=>r.json()).then(list=>{
-  for(const f of list){
+function drawOff(){
+  off.clearLayers();if(offMode===2)return;
+  for(const f of offList){
+    if(offMode===0&&!f.vr)continue;
     const col=RC(f.r);
     if(f.lines){
       if(f.lift)L.polyline(f.lines,{color:"#ffd60a",weight:9,opacity:.9}).addTo(off);
@@ -227,7 +234,8 @@ fetch("offpiste.json").then(r=>r.json()).then(list=>{
       L.circleMarker(f.pt,{radius:8,color:f.lift?"#ffd60a":"#fff",weight:f.lift?4:2.5,fillColor:col,fillOpacity:.95}).bindPopup(card(f),POP).bindTooltip(f.t,{sticky:true}).addTo(off);
     }
   }
-}).catch(()=>{});
+}
+fetch("offpiste.json").then(r=>r.json()).then(list=>{offList=list;drawOff()}).catch(()=>{});
 
 /* Remontées (OpenStreetMap, avec noms) */
 const LIFT={chair_lift:["TS","#ff3b30"],gondola:["TC","#ff9500"],cable_car:["TPH","#ff9500"],mixed_lift:["TSD","#ff3b30"],drag_lift:["TK","#ffd60a"],"t-bar":["TK","#ffd60a"],"j-bar":["TK","#ffd60a"],platter:["TK","#ffd60a"],rope_tow:["TK","#ffd60a"],magic_carpet:["Tapis","#34c759"]};
