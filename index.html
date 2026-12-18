@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hors-piste Vars Risoul - carte live</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+html,body{height:100%;margin:0;font:15px -apple-system,system-ui,sans-serif}
+#map{position:absolute;inset:0}
+.bar{position:absolute;z-index:1000;left:8px;right:8px;top:max(8px,env(safe-area-inset-top));display:flex;gap:6px;flex-wrap:wrap}
+.btn{background:#fff;color:#111;border:0;border-radius:999px;padding:9px 14px;font-weight:700;box-shadow:0 1px 6px #0004}
+.btn.on{background:#111;color:#fff}
+.info{position:absolute;z-index:1000;left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));background:#fffffff2;color:#111;border-radius:14px;padding:10px 12px;font-size:13px;box-shadow:0 1px 8px #0005}
+.info b{color:#c62828}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="bar">
+<button class="btn on" id="bSlope">Pentes &gt; 30°</button>
+<button class="btn on" id="bPiste">Pistes</button>
+<button class="btn" id="bFollow">Me suivre</button>
+</div>
+<div class="info" id="info">Autorise la localisation pour voir ta position.</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map=L.map("map",{zoomControl:false}).setView([44.574,6.682],14);
+L.control.zoom({position:"bottomright"}).addTo(map);
+L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png",{maxNativeZoom:17,maxZoom:18,attribution:"© OpenTopoMap, OpenStreetMap"}).addTo(map);
+const slope=L.tileLayer("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",{maxNativeZoom:16,maxZoom:18,opacity:.65,attribution:"© IGN"}).addTo(map);
+const piste=L.tileLayer("https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png",{maxNativeZoom:18,maxZoom:18,attribution:"© OpenSnowMap"}).addTo(map);
+
+function toggle(btn,layer){btn.onclick=()=>{const on=map.hasLayer(layer);on?map.removeLayer(layer):layer.addTo(map);btn.classList.toggle("on",!on)}}
+toggle(document.getElementById("bSlope"),slope);
+toggle(document.getElementById("bPiste"),piste);
+
+let me,acc,follow=false,first=true;
+const info=document.getElementById("info");
+const bF=document.getElementById("bFollow");
+bF.onclick=()=>{follow=!follow;bF.classList.toggle("on",follow);if(follow&&me)map.setView(me.getLatLng())};
+map.on("dragstart",()=>{follow=false;bF.classList.remove("on")});
+
+function msg(extra){info.innerHTML=extra+"<br><b>Hors-piste :</b> les zones colorées sont des pentes de plus de 30°, pas des itinéraires. Consulte le BERA du jour, DVA + pelle + sonde, jamais seul. Secours : 112."}
+msg("Autorise la localisation pour voir ta position.");
+
+if(!navigator.geolocation){msg("Géolocalisation indisponible sur ce navigateur.")}
+else navigator.geolocation.watchPosition(p=>{
+  const ll=[p.coords.latitude,p.coords.longitude];
+  if(!me){
+    acc=L.circle(ll,{radius:p.coords.accuracy,color:"#2f7de1",weight:1,fillOpacity:.12}).addTo(map);
+    me=L.circleMarker(ll,{radius:8,color:"#fff",weight:3,fillColor:"#2f7de1",fillOpacity:1}).addTo(map);
+  }else{me.setLatLng(ll);acc.setLatLng(ll);acc.setRadius(p.coords.accuracy)}
+  if(first){map.setView(ll,15);first=false}
+  else if(follow)map.panTo(ll);
+  const alt=p.coords.altitude!=null?Math.round(p.coords.altitude)+" m · ":"";
+  msg("Position : "+alt+"±"+Math.round(p.coords.accuracy)+" m");
+},e=>{msg(e.code===1?"Localisation refusée : autorise-la dans les réglages du navigateur.":"Position introuvable pour l'instant.")},{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+</script>
+</body>
+</html>
